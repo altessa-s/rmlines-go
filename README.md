@@ -23,9 +23,12 @@ pen strokes of a page or selection. Call
 `handwriting.Recognize(ctx, client, gateway, strokes, "en-US")` with an HTTP
 client that supplies your session's bearer token and the account's regional
 HTTPS gateway. Supply strokes in drawing order and resolve text anchors to scene coordinates.
-Recognition skips highlighters and clips earlier pen trajectories against later erasers.
+Recognition skips highlighters and clips only pen strokes drawn before an active eraser.
+The ordinary eraser (tool 6) needs at least two points. The masked eraser (tool 22)
+also erases with a single point, using a disk of the eraser's width. The area
+eraser (tool 8) is ignored at every point count, matching the renderer.
 The result contains the recognized text and words with optional bounding
-boxes in JIIX millimetres. Empty input completes locally.
+boxes in JIIX millimetres. Recognition completes locally when no visible pen ink remains.
 
 ## Requirements
 

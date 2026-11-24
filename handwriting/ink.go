@@ -41,6 +41,10 @@ func visibleInk(ctx context.Context, strokes []rmlines.Stroke) ([]trajectory, er
 		if len(s.Points) == 0 || s.Tool.IsHighlighter() {
 			continue
 		}
+		// The renderer skips area erasers and needs a segment for an ordinary eraser.
+		if s.Tool == rmlines.ToolEraserArea || (s.Tool == rmlines.ToolEraser && len(s.Points) == 1) {
+			continue
+		}
 		points := make([]point, len(s.Points))
 		for i, p := range s.Points {
 			points[i] = point{float64(p.X), float64(p.Y)}
@@ -53,34 +57,25 @@ func visibleInk(ctx context.Context, strokes []rmlines.Stroke) ([]trajectory, er
 			continue
 		}
 		var masks []region
-		if s.Tool == rmlines.ToolEraserArea {
-			if len(points) >= 3 {
-				masks = append(masks, polygon(points))
+		var previousRadius float64
+		for i, p := range points {
+			width := float64(s.Points[i].Width) / rmlines.InkUnitsPerRawWidth
+			if !finite(width) {
+				return nil, errors.New("handwriting: invalid eraser width")
 			}
-		} else {
-			var previousRadius float64
-			for i, p := range points {
-				width := float64(s.Points[i].Width) / rmlines.InkUnitsPerRawWidth
-				if !finite(width) {
-					return nil, errors.New("handwriting: invalid eraser width")
-				}
-				radius := min(max(width, rmlines.InkMinimumStrokeWidth), rmlines.InkMaximumStrokeWidth) / 2
-				masks = append(masks, disk(p, radius))
-				if i > 0 && p != points[i-1] {
-					a := points[i-1]
-					d := p.minus(a)
-					length := math.Hypot(d.x, d.y)
-					nx, ny := -d.y/length, d.x/length
-					masks = append(masks, polygon([]point{
-						{a.x + nx*previousRadius, a.y + ny*previousRadius}, {p.x + nx*radius, p.y + ny*radius},
-						{p.x - nx*radius, p.y - ny*radius}, {a.x - nx*previousRadius, a.y - ny*previousRadius},
-					}))
-				}
-				previousRadius = radius
+			radius := min(max(width, rmlines.InkMinimumStrokeWidth), rmlines.InkMaximumStrokeWidth) / 2
+			masks = append(masks, disk(p, radius))
+			if i > 0 && p != points[i-1] {
+				a := points[i-1]
+				d := p.minus(a)
+				length := math.Hypot(d.x, d.y)
+				nx, ny := -d.y/length, d.x/length
+				masks = append(masks, polygon([]point{
+					{a.x + nx*previousRadius, a.y + ny*previousRadius}, {p.x + nx*radius, p.y + ny*radius},
+					{p.x - nx*radius, p.y - ny*radius}, {a.x - nx*previousRadius, a.y - ny*previousRadius},
+				}))
 			}
-		}
-		if len(masks) == 0 {
-			continue
+			previousRadius = radius
 		}
 		var next [][]point
 		for _, line := range lines {
