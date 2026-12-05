@@ -44,7 +44,7 @@ func (m Transform) toC() C.rm_edit_transform {
 func OpenSession(data []byte) (*Session, error) {
 	var ptr *C.rm_edit_session
 	var e C.rm_error
-	if err := errorOf(C.rm_edit_open(bytesPointer(data), C.size_t(len(data)), &ptr, &e), &e); err != nil {
+	if err := pageErrorOf(C.rm_edit_open(bytesPointer(data), C.size_t(len(data)), &ptr, &e), &e, data); err != nil {
 		return nil, err
 	}
 	return &Session{state: &sessionState{ptr: ptr}}, nil
@@ -131,24 +131,28 @@ func (s *Session) Layers() ([]EditLayer, error) {
 	return out, err
 }
 
-func sessionIDs(ids []ItemID) []C.rm_item_id {
-	out := make([]C.rm_item_id, len(ids))
-	for i, id := range ids {
-		out[i] = id.toC()
-	}
-	return out
-}
-
-// SetNodeName updates the node label with a fresh register stamp.
-func (s *Session) SetNodeName(node, stamp ItemID, name string) error {
+// withString runs fn with value copied to C memory, which is freed when fn
+// returns. A value holding NUL is refused, because C would read it as the end.
+func (s *Session) withString(value string, fn func(*C.rm_edit_session, *C.char) error) error {
 	return s.with(func(p *C.rm_edit_session) error {
-		if strings.IndexByte(name, 0) >= 0 {
+		if strings.IndexByte(value, 0) >= 0 {
 			return ErrInvalidArgument
 		}
 		var mem cMemory
 		defer mem.free()
+		text, err := mem.cString(value)
+		if err != nil {
+			return err
+		}
+		return fn(p, text)
+	})
+}
+
+// SetNodeName updates the node label with a fresh register stamp.
+func (s *Session) SetNodeName(node, stamp ItemID, name string) error {
+	return s.withString(name, func(p *C.rm_edit_session, value *C.char) error {
 		var e C.rm_error
-		return errorOf(C.rm_edit_set_node_name(p, node.toC(), stamp.toC(), mem.cString(name), &e), &e)
+		return errorOf(C.rm_edit_set_node_name(p, node.toC(), stamp.toC(), value, &e), &e)
 	})
 }
 
@@ -165,7 +169,10 @@ func (s *Session) InsertStroke(parent, id, left, right ItemID, stroke DraftStrok
 	return s.with(func(p *C.rm_edit_session) error {
 		var mem cMemory
 		defer mem.free()
-		cs := mem.stroke(&stroke)
+		cs, err := mem.stroke(&stroke)
+		if err != nil {
+			return err
+		}
 		var e C.rm_error
 		return errorOf(C.rm_edit_insert_stroke(p, parent.toC(), id.toC(), left.toC(), right.toC(), &cs, &e), &e)
 	})
@@ -182,7 +189,7 @@ func (s *Session) TransformStroke(id, fresh ItemID, m Transform) error {
 // TransformStrokes transforms a selection atomically using consecutive IDs.
 func (s *Session) TransformStrokes(ids []ItemID, first ItemID, m Transform) error {
 	return s.with(func(p *C.rm_edit_session) error {
-		items := sessionIDs(ids)
+		items := itemIDsToC(ids)
 		var e C.rm_error
 		return errorOf(C.rm_edit_transform_strokes(p, unsafe.SliceData(items), C.size_t(len(items)), first.toC(), m.toC(), &e), &e)
 	})
@@ -202,7 +209,7 @@ func (s *Session) CutStroke(id, fresh ItemID, first, count int) error {
 // Erase erases the selected items in one revision.
 func (s *Session) Erase(ids []ItemID) error {
 	return s.with(func(p *C.rm_edit_session) error {
-		items := sessionIDs(ids)
+		items := itemIDsToC(ids)
 		var e C.rm_error
 		return errorOf(C.rm_edit_erase(p, unsafe.SliceData(items), C.size_t(len(items)), &e), &e)
 	})
@@ -211,27 +218,25 @@ func (s *Session) Erase(ids []ItemID) error {
 // ReplaceText replaces a Unicode scalar range, reserving one ID per inserted scalar
 // plus one anchor stamp when the edit both removes and inserts scalars.
 func (s *Session) ReplaceText(start, remove int, text string, first ItemID) error {
-	return s.with(func(p *C.rm_edit_session) error {
-		if start < 0 || remove < 0 || strings.IndexByte(text, 0) >= 0 {
-			return ErrInvalidArgument
-		}
-		var mem cMemory
-		defer mem.free()
+	if start < 0 || remove < 0 {
+		return ErrInvalidArgument
+	}
+
+	return s.withString(text, func(p *C.rm_edit_session, value *C.char) error {
 		var e C.rm_error
-		return errorOf(C.rm_edit_replace_text(p, C.size_t(start), C.size_t(remove), mem.cString(text), first.toC(), &e), &e)
+		return errorOf(C.rm_edit_replace_text(p, C.size_t(start), C.size_t(remove), value, first.toC(), &e), &e)
 	})
 }
 
 // AddLayer adds a layer at position using four consecutive IDs.
 func (s *Session) AddLayer(position int, name string, first ItemID) error {
-	return s.with(func(p *C.rm_edit_session) error {
-		if position < 0 || strings.IndexByte(name, 0) >= 0 {
-			return ErrInvalidArgument
-		}
-		var mem cMemory
-		defer mem.free()
+	if position < 0 {
+		return ErrInvalidArgument
+	}
+
+	return s.withString(name, func(p *C.rm_edit_session, value *C.char) error {
 		var e C.rm_error
-		return errorOf(C.rm_edit_add_layer(p, C.size_t(position), mem.cString(name), first.toC(), &e), &e)
+		return errorOf(C.rm_edit_add_layer(p, C.size_t(position), value, first.toC(), &e), &e)
 	})
 }
 

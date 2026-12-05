@@ -206,7 +206,7 @@ func Parse(data []byte) (*Page, error) {
 	var page *C.rm_page
 	var cerr C.rm_error
 	status := C.rm_parse_page(bytesPointer(data), C.size_t(len(data)), &page, &cerr)
-	if err := errorOf(status, &cerr); err != nil {
+	if err := pageErrorOf(status, &cerr, data); err != nil {
 		return nil, err
 	}
 	defer C.rm_page_free(page)

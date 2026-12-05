@@ -22,22 +22,17 @@ import "unsafe"
 // No identifiers at all is no edit, and the bytes come back as they went in.
 // A page that does not parse is refused with the error [Parse] gives it.
 func EraseItems(data []byte, ids []ItemID) ([]byte, error) {
-	// The identifiers hold no pointers, so a Go slice of them may be handed
-	// to C as it is.
-	cids := make([]C.rm_item_id, len(ids))
-	for i, id := range ids {
-		cids[i] = id.toC()
+	if len(ids) == 0 {
+		// Even an empty input returns an independently owned, non-nil slice.
+		return append([]byte{}, data...), nil
 	}
-	var idsPointer *C.rm_item_id
-	if len(cids) > 0 {
-		idsPointer = &cids[0]
-	}
+	cids := itemIDsToC(ids)
 	var out *C.uint8_t
 	var size C.size_t
 	var cerr C.rm_error
-	status := C.rm_erase_items(bytesPointer(data), C.size_t(len(data)), idsPointer, C.size_t(len(cids)),
+	status := C.rm_erase_items(bytesPointer(data), C.size_t(len(data)), unsafe.SliceData(cids), C.size_t(len(cids)),
 		&out, &size, &cerr)
-	if err := errorOf(status, &cerr); err != nil {
+	if err := pageErrorOf(status, &cerr, data); err != nil {
 		return nil, err
 	}
 	return takeBytes(out, size)
@@ -56,7 +51,7 @@ func HighlighterItems(data []byte) ([]ItemID, error) {
 	var count C.size_t
 	var cerr C.rm_error
 	status := C.rm_highlighter_items(bytesPointer(data), C.size_t(len(data)), &ids, &count, &cerr)
-	if err := errorOf(status, &cerr); err != nil {
+	if err := pageErrorOf(status, &cerr, data); err != nil {
 		return nil, err
 	}
 	defer C.rm_item_ids_free(ids)

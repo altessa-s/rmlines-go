@@ -255,3 +255,28 @@ func TestErrorIsMatchesByStatus(t *testing.T) {
 		t.Errorf("an error matches a plain error by its text")
 	}
 }
+
+func TestStatusOutsideCIntRange(t *testing.T) {
+	for _, value := range []int64{1 << 32, -1 << 32} {
+		s := rmlines.Status(value)
+		if int64(s) == value && s.String() != rmlines.Status(-1).String() {
+			t.Errorf("status %d was labelled %q", value, s.String())
+		}
+	}
+}
+
+func BenchmarkCheckboxStatePage(b *testing.B) {
+	f := format(6, -1, -1)
+	page := rmlines.TextBlock{Paragraphs: make([]rmlines.Paragraph, 512)}
+	for i := range page.Paragraphs {
+		page.Paragraphs[i].Format = &f
+	}
+
+	for b.Loop() {
+		for i := range page.Paragraphs {
+			if page.CheckboxState(i) != rmlines.CheckboxUnticked {
+				b.Fatal("unexpected state")
+			}
+		}
+	}
+}

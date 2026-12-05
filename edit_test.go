@@ -351,6 +351,7 @@ func TestCopiedSessionSharesHistoryAndClose(t *testing.T) {
 
 func TestReplaceTextPreservesHandwritingAnchor(t *testing.T) {
 	draft := rmlines.Draft{
+		Author:     author,
 		Sheet:      rmlines.Sheet{ScreenWidth: 1404, ScreenHeight: 1872, CanvasWidth: 1404, CanvasHeight: 1872},
 		Column:     rmlines.Column{Width: 936, Setting: 1},
 		Paragraphs: []rmlines.DraftParagraph{{Text: "Intro"}, {Text: "XYZ"}},

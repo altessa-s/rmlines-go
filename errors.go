@@ -59,7 +59,11 @@ const (
 // String answers the status as a bare English phrase, and a phrase of its own
 // for a number the C library does not name.
 func (s Status) String() string {
-	return C.GoString(C.rm_status_string(C.rm_status(s)))
+	code := C.rm_status(s)
+	if Status(code) != s {
+		code = ^C.rm_status(0) // A wider Go int must not alias a known C status.
+	}
+	return C.GoString(C.rm_status_string(code))
 }
 
 // Error is what every call of this package fails with. Every field but Status
@@ -143,4 +147,14 @@ func errorOf(status C.rm_status, cerr *C.rm_error) error {
 		Value:   int64(cerr.value),
 		Message: C.GoString(&cerr.message[0]),
 	}
+}
+
+// pageErrorOf is errorOf for a call that parsed data. The native diagnostic is
+// a C string, so an unsupported format reads its 32 header bytes from data,
+// where an embedded NUL cannot hide the rest of the prefix.
+func pageErrorOf(status C.rm_status, cerr *C.rm_error, data []byte) error {
+	if status == C.RM_ERR_UNSUPPORTED_FORMAT {
+		return &Error{Status: StatusUnsupportedFormat, Message: string(data[:min(32, len(data))])}
+	}
+	return errorOf(status, cerr)
 }
