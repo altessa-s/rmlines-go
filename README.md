@@ -169,6 +169,49 @@ and every other byte goes out as it came in. The result is read back before it i
 `HighlighterItems` finds the marker on hidden layers too, since showing the layer again would bring it back. A page with a block that would not read
 is refused with `ErrIncompletePage` rather than answered in part.
 
+### Edit sessions
+
+`OpenSession` opens a private copy of a page for several edits in a row, each one a revision that `Undo` and `Redo` move between:
+
+```go
+data, err := os.ReadFile("testdata/v6-samples/Normal_A_stroke_2_layers.rm")
+if err != nil {
+	log.Fatal(err)
+}
+s, err := rmlines.OpenSession(data)
+if err != nil {
+	log.Fatal(err)
+}
+defer s.Close()
+if err := s.AddLayer(0, "Overlay", rmlines.ItemID{Author: 1, Counter: 900000}); err != nil {
+	log.Fatal(err)
+}
+added, err := s.Layers()
+if err != nil {
+	log.Fatal(err)
+}
+s.Undo()
+before, err := s.Layers()
+if err != nil {
+	log.Fatal(err)
+}
+s.Redo()
+edited, err := s.Bytes()
+if err != nil {
+	log.Fatal(err)
+}
+page, err := rmlines.Parse(edited)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(len(before), "layers before,", len(added), "after;", len(page.Strokes), "strokes kept")
+```
+
+The operations are `SetNodeName` and `SetNodeVisible`, `InsertStroke`, `TransformStroke` and `TransformStrokes`, `CutStroke`, `Erase`,
+`ReplaceText`, and `AddLayer`, `MoveLayer` and `DeleteLayer`; `Layers` lists the live root layers. An operation that creates items takes the first
+of the fresh identifiers it needs, as its doc comment says how many, and refuses ones the page already uses. `Bytes` returns the current revision,
+read back like an `EraseItems` result. A Session is safe for concurrent use; `Close` releases it and its history.
+
 ## Diagnostics
 
 ```go

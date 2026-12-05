@@ -85,6 +85,41 @@ func ExampleEraseItems() {
 	// Output: 4 marks erased, 0 left
 }
 
+func ExampleOpenSession() {
+	data, err := os.ReadFile("testdata/v6-samples/Normal_A_stroke_2_layers.rm")
+	if err != nil {
+		log.Fatal(err)
+	}
+	s, err := rmlines.OpenSession(data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.AddLayer(0, "Overlay", rmlines.ItemID{Author: 1, Counter: 900000}); err != nil {
+		log.Fatal(err)
+	}
+	added, err := s.Layers()
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.Undo()
+	before, err := s.Layers()
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.Redo()
+	edited, err := s.Bytes()
+	if err != nil {
+		log.Fatal(err)
+	}
+	page, err := rmlines.Parse(edited)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(before), "layers before,", len(added), "after;", len(page.Strokes), "strokes kept")
+	// Output: 2 layers before, 3 after; 2 strokes kept
+}
+
 func ExampleParseItemID() {
 	id, err := rmlines.ParseItemID("1:1234")
 	if err != nil {
