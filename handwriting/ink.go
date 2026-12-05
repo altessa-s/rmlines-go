@@ -5,6 +5,7 @@
 package handwriting
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -192,6 +193,28 @@ func (r region) crossings(ts []float64, a, b point) []float64 {
 	return ts
 }
 
+type interval struct{ start, end float64 }
+
+// coverage answers the span of t, from 0 to 1 along a to b, that r hides. Each
+// mask is convex, so its intersections bound one interval, even when several
+// polygon edges meet the segment at the same vertex.
+func (r region) coverage(a, b point) (interval, bool) {
+	scratch := [12]float64{0, 1}
+	ts := r.crossings(scratch[:2], a, b)
+	slices.Sort(ts)
+	var span interval
+	for i, end := range ts[1:] {
+		start := ts[i]
+		if start < end && r.covers(between(a, b, (start+end)/2)) {
+			if span.end == 0 {
+				span.start = start
+			}
+			span.end = end
+		}
+	}
+	return span, span.end > 0
+}
+
 func cut(line []point, masks []region) [][]point {
 	if len(line) == 1 {
 		for _, mask := range masks {
@@ -203,46 +226,59 @@ func cut(line []point, masks []region) [][]point {
 	}
 	var parts [][]point
 	var run []point
-	var candidates []region
-	var ts []float64
+	var covered []interval
+	changed := false
 	for i, b := range line[1:] {
 		a := line[i]
 		box := segmentBounds(a, b)
-		candidates = candidates[:0]
-		ts = append(ts[:0], 0, 1)
-		for _, m := range masks {
+		covered = covered[:0]
+		for j := range masks {
+			m := &masks[j]
 			if m.overlaps(box) {
-				candidates = append(candidates, m)
-				ts = m.crossings(ts, a, b)
+				if span, ok := m.coverage(a, b); ok {
+					covered = append(covered, span)
+				}
 			}
 		}
-		slices.Sort(ts)
-		ts = slices.Compact(ts)
-		for j, end := range ts[1:] {
-			start := ts[j]
-			mid := between(a, b, (start+end)/2)
-			hidden := false
-			for _, m := range candidates {
-				if m.covers(mid) {
-					hidden = true
-					break
-				}
-			}
-			if hidden {
-				if len(run) > 0 {
-					parts = append(parts, run)
-					run = nil
-				}
+
+		if !changed {
+			if len(covered) == 0 {
 				continue
 			}
-			if len(run) == 0 {
-				run = append(run, between(a, b, start))
-			}
-			last := between(a, b, end)
-			if last != run[len(run)-1] {
-				run = append(run, last)
+			changed = true
+			if i > 0 {
+				// Keep the untouched prefix. Cap its capacity so extending a
+				// clipped run cannot overwrite samples still being read.
+				run = line[: i+1 : i+1]
 			}
 		}
+
+		// Walk the union in drawing order. Only a covered interval breaks
+		// a run, so a tangent leaves the original pen samples intact.
+		slices.SortFunc(covered, func(a, b interval) int { return cmp.Compare(a.start, b.start) })
+		at := 0.0
+		for _, span := range covered {
+			if at < span.start {
+				if len(run) == 0 {
+					run = append(run, between(a, b, at))
+				}
+				run = append(run, between(a, b, span.start))
+			}
+			if len(run) > 0 {
+				parts = append(parts, run)
+				run = nil
+			}
+			at = max(at, span.end)
+		}
+		if at < 1 {
+			if len(run) == 0 {
+				run = append(run, between(a, b, at))
+			}
+			run = append(run, b)
+		}
+	}
+	if !changed {
+		return [][]point{line}
 	}
 	if len(run) > 0 {
 		parts = append(parts, run)

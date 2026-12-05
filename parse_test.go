@@ -239,3 +239,22 @@ func TestMinimumBlockVersion(t *testing.T) {
 		t.Fatalf("wrong block error: %v", err)
 	}
 }
+
+func TestBinaryHeaderDiagnostic(t *testing.T) {
+	data := bytes.Repeat([]byte("ab\x00\xff"), 16)
+	_, parseErr := rmlines.Parse(data)
+	_, marksErr := rmlines.HighlighterItems(data)
+	_, eraseErr := rmlines.EraseItems(data, []rmlines.ItemID{{Author: 1, Counter: 1}})
+	s, sessionErr := rmlines.OpenSession(data)
+	if sessionErr == nil {
+		s.Close()
+		t.Fatal("OpenSession accepted a binary header")
+	}
+
+	for name, err := range map[string]error{"Parse": parseErr, "HighlighterItems": marksErr, "EraseItems": eraseErr, "OpenSession": sessionErr} {
+		var detail *rmlines.Error
+		if !errors.As(err, &detail) || detail.Status != rmlines.StatusUnsupportedFormat || detail.Message != string(data[:32]) {
+			t.Errorf("%s: got %v, want all 32 header bytes", name, err)
+		}
+	}
+}

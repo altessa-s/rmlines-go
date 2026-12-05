@@ -11,6 +11,7 @@ package rmlines
 import "C"
 
 import (
+	"math"
 	"strings"
 	"unsafe"
 )
@@ -193,7 +194,8 @@ type Draft struct {
 // A mark or an image fastened to a paragraph the draft does not have is
 // refused with an error matching [ErrAnchorOutOfRange]; more items of one kind
 // than a page can number, with [ErrTooManyToNumber]. A paragraph text or an
-// image file name holding a NUL byte is refused with [ErrInvalidArgument].
+// image file name holding a NUL byte, or a paragraph containing a newline,
+// is refused with [ErrInvalidArgument], as is non-finite stroke or image geometry.
 func Write(d *Draft) ([]byte, error) {
 	if d == nil {
 		return nil, &Error{Status: StatusInvalidArgument, Message: "draft"}
@@ -202,6 +204,10 @@ func Write(d *Draft) ([]byte, error) {
 	defer mem.free()
 
 	draft := (*C.rm_page_draft)(mem.alloc(1, unsafe.Sizeof(C.rm_page_draft{})))
+	if draft == nil {
+		return nil, ErrOutOfMemory
+	}
+
 	for i, b := range d.Author {
 		draft.author[i] = C.uint8_t(b)
 	}
@@ -220,12 +226,18 @@ func Write(d *Draft) ([]byte, error) {
 	draft.column = C.rm_draft_column{width: C.float(d.Column.Width), setting: C.uint8_t(d.Column.Setting)}
 
 	if n := len(d.Paragraphs); n > 0 {
-		paragraphs := unsafe.Slice((*C.rm_draft_paragraph)(mem.alloc(n, unsafe.Sizeof(C.rm_draft_paragraph{}))), n)
+		paragraphs, err := allocSlice[C.rm_draft_paragraph](&mem, n)
+		if err != nil {
+			return nil, err
+		}
 		for i, p := range d.Paragraphs {
-			if strings.IndexByte(p.Text, 0) >= 0 {
+			if strings.ContainsAny(p.Text, "\x00\n") {
 				return nil, &Error{Status: StatusInvalidArgument, Message: "paragraphs.text"}
 			}
-			paragraphs[i].text = mem.cString(p.Text)
+			paragraphs[i].text, err = mem.cString(p.Text)
+			if err != nil {
+				return nil, err
+			}
 			if p.Style != nil {
 				paragraphs[i].has_style = true
 				paragraphs[i].style = C.uint8_t(*p.Style)
@@ -246,34 +258,56 @@ func Write(d *Draft) ([]byte, error) {
 	}
 
 	if n := len(d.Strokes); n > 0 {
-		strokes := unsafe.Slice((*C.rm_draft_stroke)(mem.alloc(n, unsafe.Sizeof(C.rm_draft_stroke{}))), n)
+		strokes, err := allocSlice[C.rm_draft_stroke](&mem, n)
+		if err != nil {
+			return nil, err
+		}
 		for i := range d.Strokes {
-			strokes[i] = mem.stroke(&d.Strokes[i])
+			strokes[i], err = mem.stroke(&d.Strokes[i])
+			if err != nil {
+				return nil, err
+			}
 		}
 		draft.strokes = &strokes[0]
 		draft.stroke_count = C.size_t(n)
 	}
 
 	if n := len(d.Marks); n > 0 {
-		marks := unsafe.Slice((*C.rm_draft_mark)(mem.alloc(n, unsafe.Sizeof(C.rm_draft_mark{}))), n)
+		marks, err := allocSlice[C.rm_draft_mark](&mem, n)
+		if err != nil {
+			return nil, err
+		}
 		for i := range d.Marks {
 			m := &d.Marks[i]
 			marks[i].anchor = draftAnchorToC(m.Anchor)
 			marks[i].pen_origin = C.float(m.PenOrigin)
-			marks[i].stroke = mem.stroke(&m.Stroke)
+			marks[i].stroke, err = mem.stroke(&m.Stroke)
+			if err != nil {
+				return nil, err
+			}
 		}
 		draft.marks = &marks[0]
 		draft.mark_count = C.size_t(n)
 	}
 
 	if n := len(d.Images); n > 0 {
-		images := unsafe.Slice((*C.rm_draft_image)(mem.alloc(n, unsafe.Sizeof(C.rm_draft_image{}))), n)
+		images, err := allocSlice[C.rm_draft_image](&mem, n)
+		if err != nil {
+			return nil, err
+		}
 		for i := range d.Images {
 			m := &d.Images[i]
 			if strings.IndexByte(m.File, 0) >= 0 {
 				return nil, &Error{Status: StatusInvalidArgument, Message: "images.file"}
 			}
-			images[i].file = mem.cString(m.File)
+			// The file stores the opposite corner as a float32 sum.
+			if !finite(m.X+m.Width) || !finite(m.Y+m.Height) {
+				return nil, &Error{Status: StatusInvalidArgument, Message: "images.vertices"}
+			}
+			images[i].file, err = mem.cString(m.File)
+			if err != nil {
+				return nil, err
+			}
 			for k, b := range m.Key {
 				images[i].key[k] = C.uint8_t(b)
 			}
@@ -312,24 +346,48 @@ type cMemory struct {
 	blocks []unsafe.Pointer
 }
 
-// alloc answers n zeroed elements of the given size. It panics when C is out
-// of memory, as a Go allocation would.
+// alloc tracks each successful allocation for cleanup on partial failure.
 func (m *cMemory) alloc(n int, size uintptr) unsafe.Pointer {
+	if uintptr(n) > math.MaxInt/size {
+		return nil
+	}
 	p := C.calloc(C.size_t(n), C.size_t(size))
 	if p == nil {
-		panic("rmlines: out of C memory")
+		return nil
 	}
 	m.blocks = append(m.blocks, p)
 	return p
 }
 
-func (m *cMemory) cString(s string) *C.char {
-	p := C.CString(s)
-	m.blocks = append(m.blocks, unsafe.Pointer(p))
-	return p
+func allocSlice[T any](m *cMemory, n int) ([]T, error) {
+	var elem T
+	p := m.alloc(n, unsafe.Sizeof(elem))
+	if p == nil {
+		return nil, ErrOutOfMemory
+	}
+	return unsafe.Slice((*T)(p), n), nil
 }
 
-func (m *cMemory) stroke(s *DraftStroke) C.rm_draft_stroke {
+func (m *cMemory) cString(s string) (*C.char, error) {
+	if len(s) == math.MaxInt {
+		return nil, ErrOutOfMemory
+	}
+	buf, err := allocSlice[byte](m, len(s)+1)
+	if err != nil {
+		return nil, err
+	}
+	copy(buf, s)
+	return (*C.char)(unsafe.Pointer(&buf[0])), nil
+}
+
+func finite[T float32 | float64](value T) bool {
+	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
+}
+
+func (m *cMemory) stroke(s *DraftStroke) (C.rm_draft_stroke, error) {
+	if !finite(s.Thickness) {
+		return C.rm_draft_stroke{}, &Error{Status: StatusInvalidArgument, Message: "stroke.thickness"}
+	}
 	out := C.rm_draft_stroke{
 		tool:      C.rm_pen_tool(s.Tool),
 		color:     C.rm_pen_color(s.Color),
@@ -340,8 +398,14 @@ func (m *cMemory) stroke(s *DraftStroke) C.rm_draft_stroke {
 		out.argb = C.uint32_t(*s.ARGB)
 	}
 	if n := len(s.Points); n > 0 {
-		points := unsafe.Slice((*C.rm_draft_point)(m.alloc(n, unsafe.Sizeof(C.rm_draft_point{}))), n)
+		points, err := allocSlice[C.rm_draft_point](m, n)
+		if err != nil {
+			return C.rm_draft_stroke{}, err
+		}
 		for i, p := range s.Points {
+			if !finite(p.X) || !finite(p.Y) {
+				return C.rm_draft_stroke{}, &Error{Status: StatusInvalidArgument, Message: "stroke.points"}
+			}
 			points[i] = C.rm_draft_point{
 				x: C.float(p.X), y: C.float(p.Y), speed: C.uint16_t(p.Speed), width: C.uint16_t(p.Width),
 				direction: C.uint8_t(p.Direction), pressure: C.uint8_t(p.Pressure),
@@ -350,7 +414,7 @@ func (m *cMemory) stroke(s *DraftStroke) C.rm_draft_stroke {
 		out.points = &points[0]
 		out.point_count = C.size_t(n)
 	}
-	return out
+	return out, nil
 }
 
 func (m *cMemory) free() {

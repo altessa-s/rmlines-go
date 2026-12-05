@@ -5,15 +5,22 @@
 package rmlines
 
 /*
-#include <stdlib.h>
 #include "rmlines/rmlines.h"
+
+typedef struct { rm_checkbox_state state; int level; } rmgo_checkbox;
+
+// Ask C about this line alone. Go owns the paragraph slice and supplies
+// descendants only when their state can affect the answer.
+static rmgo_checkbox rmgo_line_checkbox(rm_paragraph_format format) {
+	rm_paragraph line = {.has_format = true, .format = format};
+	rm_text_block block = {.paragraphs = &line, .paragraph_count = 1};
+	return (rmgo_checkbox){rm_text_block_checkbox_state(&block, 0),
+	                       rm_paragraph_format_level(&format)};
+}
 */
 import "C"
 
-import (
-	"strconv"
-	"unsafe"
-)
+import "strconv"
 
 // PenTool is the tool a stroke was made with. The numbers are the tablet's
 // own; ToolUnknown stands for a number this package has not seen.
@@ -354,20 +361,26 @@ func (t *TextBlock) CheckboxState(line int) CheckboxState {
 	if t == nil || line < 0 || line >= len(t.Paragraphs) {
 		return CheckboxNone
 	}
-	// Only the formats are read; the text stays behind.
-	count := len(t.Paragraphs)
-	paragraphs := (*C.rm_paragraph)(C.calloc(C.size_t(count), C.size_t(unsafe.Sizeof(C.rm_paragraph{}))))
-	if paragraphs == nil {
+	f := t.Paragraphs[line].Format
+	if f == nil {
 		return CheckboxNone
 	}
-	defer C.free(unsafe.Pointer(paragraphs))
-	view := unsafe.Slice(paragraphs, count)
-	for i, p := range t.Paragraphs {
-		if p.Format != nil {
-			view[i].has_format = true
-			view[i].format = p.Format.toC()
+	parent := C.rmgo_line_checkbox(f.toC())
+	if CheckboxState(parent.state) != CheckboxUnticked {
+		return CheckboxState(parent.state)
+	}
+
+	for _, p := range t.Paragraphs[line+1:] {
+		if p.Format == nil {
+			break
+		}
+		child := C.rmgo_line_checkbox(p.Format.toC())
+		if child.level <= parent.level {
+			break
+		}
+		if CheckboxState(child.state) == CheckboxTicked {
+			return CheckboxPartial
 		}
 	}
-	block := C.rm_text_block{paragraphs: paragraphs, paragraph_count: C.size_t(count)}
-	return CheckboxState(C.rm_text_block_checkbox_state(&block, C.size_t(line)))
+	return CheckboxUnticked
 }

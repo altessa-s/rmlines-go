@@ -7,6 +7,7 @@ package rmlines_test
 import (
 	"bytes"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -369,5 +370,40 @@ func TestMaskedEraserAndGrayRoundTrip(t *testing.T) {
 	got := p.Strokes[0]
 	if !got.Tool.IsEraser() || got.Tool.String() != "masked-eraser" || got.Color != rmlines.ColorHighlighterGray || got.Color.String() != "highlighter-gray" {
 		t.Fatal(got)
+	}
+}
+
+func TestWriteRejectsEmbeddedParagraphBreak(t *testing.T) {
+	d := sampleDraft()
+	d.Paragraphs[0].Text = "one\ntwo"
+	data, err := rmlines.Write(d)
+	if data != nil || !errors.Is(err, rmlines.ErrInvalidArgument) {
+		t.Fatalf("got %d bytes, %v for one paragraph containing two lines", len(data), err)
+	}
+}
+
+func TestWriteRejectsUnreadableGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*rmlines.Draft)
+	}{
+		{"stroke X", func(d *rmlines.Draft) { d.Strokes[0].Points[1].X = float32(math.NaN()) }},
+		{"mark Y", func(d *rmlines.Draft) { d.Marks[0].Stroke.Points[0].Y = float32(math.Inf(-1)) }},
+		{"thickness", func(d *rmlines.Draft) { d.Strokes[0].Thickness = math.Inf(1) }},
+		{"image right edge", func(d *rmlines.Draft) {
+			d.Images = []rmlines.DraftImage{{File: "a.png", X: math.MaxFloat32, Width: math.MaxFloat32}}
+		}},
+		{"image bottom edge", func(d *rmlines.Draft) {
+			d.Images = []rmlines.DraftImage{{File: "a.png", Height: float32(math.NaN())}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := sampleDraft()
+			tc.change(d)
+			data, err := rmlines.Write(d)
+			if data != nil || !errors.Is(err, rmlines.ErrInvalidArgument) {
+				t.Fatalf("Write returned %d bytes, %v", len(data), err)
+			}
+		})
 	}
 }

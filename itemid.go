@@ -5,7 +5,6 @@
 package rmlines
 
 /*
-#include <stdlib.h>
 #include "rmlines/rmlines.h"
 */
 import "C"
@@ -13,7 +12,6 @@ import "C"
 import (
 	"strconv"
 	"strings"
-	"unsafe"
 )
 
 // ItemID is what a page calls one item of its scene, a stroke or a highlight:
@@ -32,6 +30,14 @@ const MaxItemIDLength = 24
 
 func (id ItemID) toC() C.rm_item_id {
 	return C.rm_item_id{author: C.uint8_t(id.Author), counter: C.uint64_t(id.Counter)}
+}
+
+func itemIDsToC(ids []ItemID) []C.rm_item_id {
+	out := make([]C.rm_item_id, len(ids))
+	for i, id := range ids {
+		out[i] = id.toC()
+	}
+	return out
 }
 
 // String spells the identifier as author:counter.
@@ -53,8 +59,12 @@ func (id ItemID) Equal(other ItemID) bool {
 func ParseItemID(s string) (ItemID, error) {
 	// A NUL would end the C string early and leave its tail unread.
 	if strings.IndexByte(s, 0) < 0 {
-		text := C.CString(s)
-		defer C.free(unsafe.Pointer(text))
+		var mem cMemory
+		defer mem.free()
+		text, err := mem.cString(s)
+		if err != nil {
+			return ItemID{}, err
+		}
 		var out C.rm_item_id
 		if C.rm_item_id_parse(text, &out) {
 			return itemIDFromC(out), nil

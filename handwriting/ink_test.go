@@ -84,3 +84,38 @@ func TestFullyErasedPageStaysLocal(t *testing.T) {
 		t.Fatalf("%+v %v", result, err)
 	}
 }
+
+func TestEraserPreservesVisibleSamples(t *testing.T) {
+	line := rm.Stroke{Points: []rm.StrokePoint{{X: 0}, {X: 2}, {X: 2}, {X: 10}}}
+	for _, tc := range []struct {
+		name string
+		y    float32
+		want []trajectory
+	}{
+		{"distant", 4, []trajectory{{X: []float64{0, 20, 20, 100}, Y: []float64{0, 0, 0, 0}}}},
+		{"tangent", 1, []trajectory{{X: []float64{0, 20, 20, 100}, Y: []float64{0, 0, 0, 0}}}},
+		{"crossing", 0, []trajectory{{X: []float64{0, 20, 20, 40}, Y: []float64{0, 0, 0, 0}}, {X: []float64{60, 100}, Y: []float64{0, 0}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eraser := rm.Stroke{Tool: rm.ToolMaskedEraser, Points: []rm.StrokePoint{{X: 5, Y: tc.y, Width: 8}}}
+			got, err := visibleInk(t.Context(), []rm.Stroke{line, eraser})
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkCutManyMasks(b *testing.B) {
+	line := []point{{0, 0}, {1024, 0}}
+	masks := make([]region, 256)
+	for i := range masks {
+		masks[i] = disk(point{float64(4*i + 2), 0}, 1)
+	}
+
+	for b.Loop() {
+		if got := cut(line, masks); len(got) != len(masks)+1 {
+			b.Fatalf("got %d visible runs", len(got))
+		}
+	}
+}
