@@ -169,6 +169,8 @@ type DraftImage struct {
 // Draft is a page to be written, in the same vocabulary [Parse] answers in.
 type Draft struct {
 	// Author is the page's author, as a document's .content spells its UUID.
+	// It must not be all zeros: Write returns ErrInvalidArgument for a zero
+	// Author, because a tablet cannot attribute the page's items to it.
 	Author [16]byte
 	// MarksAuthor is the author the bold and italic marks are written under.
 	// Nil derives one from Author, the same way every time, so that one

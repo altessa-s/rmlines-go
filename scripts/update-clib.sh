@@ -48,7 +48,8 @@ else
     exit 1
 fi
 
-sources=(rm_bytes rm_editor rm_log rm_model rm_parser rm_session rm_stroke_edit rm_text_edit rm_support rm_writer)
+sources=(rm_bytes rm_crdt rm_editor rm_layer_edit rm_log rm_model rm_node_edit rm_parser rm_scene
+    rm_scene_query rm_session rm_stroke_edit rm_text_edit rm_support rm_writer)
 headers=(editor export log parser rmlines types writer)
 
 mkdir -p "$internal"
@@ -75,7 +76,12 @@ mkdir -p "$staging/src" "$staging/include/rmlines"
 for name in "${sources[@]}"; do
     cp "$source_dir/src/$name.c" "$staging/src/"
 done
-cp "$source_dir/src/rm_internal.h" "$staging/src/"
+# The library splits its internals across private headers; ship all of them.
+private_headers=()
+for file in "$source_dir"/src/*.h; do
+    private_headers+=("$(basename "$file")")
+    cp "$file" "$staging/src/"
+done
 for name in "${headers[@]}"; do
     cp "$source_dir/include/rmlines/$name.h" "$staging/include/rmlines/"
 done
@@ -85,6 +91,7 @@ git -C "$source_dir" describe --tags --always --dirty > "$staging/VERSION"
 # Every file this module compiles or ships must be there and not empty; a
 # source the library gains or loses means the wrappers change first.
 expected=(VERSION LICENSE COPYRIGHT src/rm_internal.h)
+for name in "${private_headers[@]}"; do expected+=("src/$name"); done
 for name in "${sources[@]}"; do expected+=("src/$name.c"); done
 for name in "${headers[@]}"; do expected+=("include/rmlines/$name.h"); done
 for file in "${expected[@]}"; do

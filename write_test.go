@@ -318,6 +318,7 @@ func TestTheWriterIsDeterministic(t *testing.T) {
 
 func TestAnEmptyDraftWritesAPage(t *testing.T) {
 	data, err := rmlines.Write(&rmlines.Draft{
+		Author: author,
 		Sheet:  rmlines.Sheet{ScreenWidth: 1404, ScreenHeight: 1872, CanvasWidth: 1404, CanvasHeight: 1872},
 		Column: rmlines.ColumnOf(rmlines.ColumnMedium),
 	})
@@ -405,5 +406,17 @@ func TestWriteRejectsUnreadableGeometry(t *testing.T) {
 				t.Fatalf("Write returned %d bytes, %v", len(data), err)
 			}
 		})
+	}
+}
+
+// A page whose author is all zeros has items the tablet cannot attribute, so
+// the library refuses it instead of writing it.
+func TestWriteRejectsAZeroAuthor(t *testing.T) {
+	data, err := rmlines.Write(&rmlines.Draft{
+		Sheet:  rmlines.Sheet{ScreenWidth: 1404, ScreenHeight: 1872, CanvasWidth: 1404, CanvasHeight: 1872},
+		Column: rmlines.ColumnOf(rmlines.ColumnMedium),
+	})
+	if !errors.Is(err, rmlines.ErrInvalidArgument) || data != nil {
+		t.Fatalf("write = %d bytes, %v; want ErrInvalidArgument", len(data), err)
 	}
 }
