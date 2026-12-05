@@ -83,12 +83,13 @@ nothing the caller holds points into it, and there is nothing to close.
 Optional values are pointers throughout: `Stroke.ARGB`, `Stroke.Anchor`, `Stroke.SourceID`, `Highlight.Text`, `Paragraph.Format`,
 `TextBlock.ColumnWidth`, `Page.Text`, `Page.PaperSize`. Nil means the file did not say, which is a different answer from nought.
 
-Four errors reach this caller, each matched with `errors.Is`:
+Five errors reach this caller, each matched with `errors.Is`:
 
 | Error | When |
 |---|---|
 | `ErrUnsupportedVersion` | A `.rm` whose header names a generation this reader does not read. `Error.Version` is the number. |
 | `ErrUnsupportedFormat` | Bytes that do not begin as a page at all. The first 32 of them travel in `Error.Message`. |
+| `ErrUnsupportedBlockVersion` | A known v6 block that needs a newer reader. `Error.Version` is the minimum reader version, `Error.Value` the block type. |
 | `ErrUnexpectedEOF` | The stream is shorter than a header, or a block declares a length past the end of the file. |
 | `ErrOutOfMemory` | An allocation failed, or a count or a length is larger than a Go `int` holds. The whole page is lost, not quietly shortened. |
 
@@ -131,7 +132,8 @@ written:
 - `ErrTooManyToNumber` — more items of one kind than a page's identifier ranges can name; `Error.Message` says of what.
 
 A paragraph or an image file name holding a NUL byte is refused with `ErrInvalidArgument`: the C library reads them as C strings, and a NUL would cut
-them short in silence.
+them short in silence. So is a paragraph holding a newline, an all-zero `Author`, non-finite stroke or image geometry, and a pen colour that does not
+belong to the stroke's tool.
 
 ## Editing
 
@@ -197,10 +199,10 @@ in C memory and frees it as one before it returns; the tests run clean under `GO
 **No state between calls.** Each parse, write and erase works in an arena of its own, so any number of them may run at once. The logger is the one
 process-wide setting, held atomically on both sides.
 
-**The whole contract.** 31 of the 32 functions rmlines-lib exports are called: the predicates on tools, styles and formats, the checkbox state of a
-line, the column helpers and the header version go to C rather than restating the tablet's numbers in a second place. The 32nd,
-`rm_page_set_template`, names the template of a C page; a parsed page here is a Go value by then, and `Page.WithTemplate` and
-`Page.WithoutTemplate` do the same to it.
+**The whole contract.** 48 of the 50 functions rmlines-lib exports are called: the predicates on tools, styles and formats, the checkbox state of a
+line, the column helpers and the header version go to C rather than restating the tablet's numbers in a second place. The two left are
+`rm_log_silence`, because `SetLogger(nil)` silences the Go side and leaves the C sink installed, and `rm_page_set_template`, which names the template of a C page;
+a parsed page here is a Go value by then, and `Page.WithTemplate` and `Page.WithoutTemplate` do the same to it.
 
 **Read, do not draw.** `InkUnitsPerRawWidth` says what a number in the file means (raw width ÷ 4 is a width on the page). Palettes, blend modes, type
 metrics and templates belong to a renderer.
@@ -209,7 +211,7 @@ metrics and templates belong to a renderer.
 
 | Path | What is in it |
 |---|---|
-| `*.go` | The API: `page.go` (the model and `Parse`), `write.go`, `edit.go`, `itemid.go`, `enums.go`, `errors.go`, `log.go` |
+| `*.go` | The API: `page.go` (the model and `Parse`), `write.go`, `edit.go`, `session.go`, `itemid.go`, `enums.go`, `errors.go`, `log.go` |
 | `clib_*.c` | One line each, compiling a vendored C source into the package: cgo builds only the C files of the package directory |
 | `clib_digest.h` | Generated: the vendored tag and a digest of `internal/clib`, which a test holds the vendored tree to |
 | `log_bridge.c` | The C sink that hands diagnostic lines to Go |
