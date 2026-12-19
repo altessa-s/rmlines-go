@@ -184,25 +184,30 @@ if err != nil {
 }
 defer s.Close()
 if err := s.AddLayer(0, "Overlay", rmlines.ItemID{Author: 1, Counter: 900000}); err != nil {
-	log.Fatal(err)
+	fmt.Println(err)
+	return
 }
 added, err := s.Layers()
 if err != nil {
-	log.Fatal(err)
+	fmt.Println(err)
+	return
 }
 s.Undo()
 before, err := s.Layers()
 if err != nil {
-	log.Fatal(err)
+	fmt.Println(err)
+	return
 }
 s.Redo()
 edited, err := s.Bytes()
 if err != nil {
-	log.Fatal(err)
+	fmt.Println(err)
+	return
 }
 page, err := rmlines.Parse(edited)
 if err != nil {
-	log.Fatal(err)
+	fmt.Println(err)
+	return
 }
 fmt.Println(len(before), "layers before,", len(added), "after;", len(page.Strokes), "strokes kept")
 ```
