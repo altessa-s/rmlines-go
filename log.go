@@ -78,6 +78,9 @@ func SetLogger(handler func(level LogLevel, message string)) {
 	})
 }
 
+// rmgoLog is the callback the C library calls for each log line. It passes the line to the
+// installed logger.
+//
 //export rmgoLog
 func rmgoLog(level C.int, message *C.char, buffer C.uintptr_t) {
 	handler := logHandler.Load()

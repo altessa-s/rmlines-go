@@ -76,6 +76,7 @@ func DefaultPoint(x, y float32) DraftPoint {
 	return pointFromDraft(C.rm_draft_point_make(C.float(x), C.float(y)))
 }
 
+// pointFromDraft converts a C draft point to a DraftPoint.
 func pointFromDraft(p C.rm_draft_point) DraftPoint {
 	return DraftPoint{
 		X: float32(p.x), Y: float32(p.y), Speed: uint16(p.speed), Width: uint16(p.width),
@@ -337,6 +338,7 @@ func Write(d *Draft) ([]byte, error) {
 	return takeBytes(out, size)
 }
 
+// draftAnchorToC converts a DraftAnchor to its C layout.
 func draftAnchorToC(a DraftAnchor) C.rm_draft_anchor {
 	return C.rm_draft_anchor{kind: C.rm_anchor_kind(a.Kind), paragraph: C.int32_t(a.Paragraph)}
 }
@@ -361,6 +363,7 @@ func (m *cMemory) alloc(n int, size uintptr) unsafe.Pointer {
 	return p
 }
 
+// allocSlice allocates a zeroed slice of n elements in m's C memory.
 func allocSlice[T any](m *cMemory, n int) ([]T, error) {
 	var elem T
 	p := m.alloc(n, unsafe.Sizeof(elem))
@@ -370,6 +373,7 @@ func allocSlice[T any](m *cMemory, n int) ([]T, error) {
 	return unsafe.Slice((*T)(p), n), nil
 }
 
+// cString copies s into m's C memory as a NUL-terminated string.
 func (m *cMemory) cString(s string) (*C.char, error) {
 	if len(s) == math.MaxInt {
 		return nil, ErrOutOfMemory
@@ -382,10 +386,12 @@ func (m *cMemory) cString(s string) (*C.char, error) {
 	return (*C.char)(unsafe.Pointer(&buf[0])), nil
 }
 
+// finite reports whether value is neither NaN nor infinite.
 func finite[T float32 | float64](value T) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
+// stroke builds the C form of a draft stroke in m's C memory.
 func (m *cMemory) stroke(s *DraftStroke) (C.rm_draft_stroke, error) {
 	if !finite(s.Thickness) {
 		return C.rm_draft_stroke{}, &Error{Status: StatusInvalidArgument, Message: "stroke.thickness"}
@@ -419,6 +425,7 @@ func (m *cMemory) stroke(s *DraftStroke) (C.rm_draft_stroke, error) {
 	return out, nil
 }
 
+// free releases every block m allocated.
 func (m *cMemory) free() {
 	for _, p := range m.blocks {
 		C.free(p)

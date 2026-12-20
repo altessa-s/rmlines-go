@@ -28,10 +28,12 @@ type ItemID struct {
 // takes.
 const MaxItemIDLength = 24
 
+// toC converts the identifier to its C layout.
 func (id ItemID) toC() C.rm_item_id {
 	return C.rm_item_id{author: C.uint8_t(id.Author), counter: C.uint64_t(id.Counter)}
 }
 
+// itemIDsToC converts a slice of identifiers to their C layout.
 func itemIDsToC(ids []ItemID) []C.rm_item_id {
 	out := make([]C.rm_item_id, len(ids))
 	for i, id := range ids {

@@ -14,9 +14,12 @@ import (
 )
 
 var (
+	// author is an author identifier shared by the tests.
 	author = [16]byte{0x0a, 0x41, 0x8e, 0x1a, 0x11, 0x11, 0x42, 0x22, 0x83, 0x33, 0x44, 0x44, 0x55, 0x55, 0x66, 0x66}
-	other  = [16]byte{0x0a, 0x41, 0x8e, 0x1a, 0x11, 0x11, 0x42, 0x22, 0x83, 0x33, 0x44, 0x44, 0x55, 0x55, 0x66, 0x77}
-	named  = [16]byte{0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0x4d, 0xef, 0x80, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde}
+	// other is a second author identifier, one byte apart from author.
+	other = [16]byte{0x0a, 0x41, 0x8e, 0x1a, 0x11, 0x11, 0x42, 0x22, 0x83, 0x33, 0x44, 0x44, 0x55, 0x55, 0x66, 0x77}
+	// named is an identifier with no resemblance to the others.
+	named = [16]byte{0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0x4d, 0xef, 0x80, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde}
 )
 
 // samples are the third-party pages of the corpus.
@@ -36,33 +39,43 @@ var samples = []string{
 	"test-crdt-ordering.rm",
 }
 
+// sampleBytes reads a third-party sample page from testdata.
 func sampleBytes(t testing.TB, name string) []byte {
 	t.Helper()
+
 	data, err := os.ReadFile(filepath.Join("testdata", "v6-samples", name))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return data
 }
 
+// fixtureBytes reads a fixture page from testdata.
 func fixtureBytes(t testing.TB, name string) []byte {
 	t.Helper()
+
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return data
 }
 
+// mustParse parses data and fails the test on an error.
 func mustParse(t testing.TB, data []byte) *rmlines.Page {
 	t.Helper()
+
 	page, err := rmlines.Parse(data)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
+
 	return page
 }
 
+// ptr returns a pointer to a copy of v.
 func ptr[T any](v T) *T { return &v }
 
 // sampleDraft is a page with a heading, a plain and a bold paragraph, one
@@ -94,21 +107,25 @@ func sampleDraft() *rmlines.Draft {
 	}
 }
 
+// imageKey returns a fixed 16-byte key for the image tests.
 func imageKey() [16]byte {
 	var key [16]byte
 	for i := range key {
 		key[i] = byte(i)
 	}
+
 	return key
 }
 
 // roundTrip writes a draft and reads it straight back.
 func roundTrip(t testing.TB, d *rmlines.Draft) *rmlines.Page {
 	t.Helper()
+
 	data, err := rmlines.Write(d)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
+
 	return mustParse(t, data)
 }
 
@@ -118,5 +135,6 @@ func pageWithBlock(blockType byte, payload []byte) []byte {
 	out := []byte(rmlines.Header)
 	out = binary.LittleEndian.AppendUint32(out, uint32(len(payload)))
 	out = append(out, 0, 1, 1, blockType)
+
 	return append(out, payload...)
 }

@@ -11,6 +11,8 @@ import (
 	rm "github.com/altessa-s/rmlines-go"
 )
 
+// TestErasersClipOnlyEarlierInk pins that an eraser removes the ink under it only from strokes
+// drawn before it, and never from highlighter strokes or later ink.
 func TestErasersClipOnlyEarlierInk(t *testing.T) {
 	line := rm.Stroke{Tool: rm.ToolBallpoint2, Points: []rm.StrokePoint{{X: 0}, {X: 10}}}
 	marker := rm.Stroke{Tool: rm.ToolHighlighter2, Color: rm.ColorHighlighterGray, Points: line.Points}
@@ -23,6 +25,7 @@ func TestErasersClipOnlyEarlierInk(t *testing.T) {
 		{X: []float64{60, 100}, Y: []float64{0, 0}},
 		whole,
 	}
+
 	intact := []trajectory{whole, whole}
 	for _, test := range []struct {
 		name   string
@@ -45,19 +48,24 @@ func TestErasersClipOnlyEarlierInk(t *testing.T) {
 	}
 }
 
+// TestMaskedEraserFixture parses a page of a gray highlighter followed by a masked eraser and pins
+// that no pen ink is left and that the same cut matches the renderer's pixel test.
 func TestMaskedEraserFixture(t *testing.T) {
 	data, err := os.ReadFile("testdata/masked-eraser.rm")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	page, err := rm.Parse(data)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(page.Strokes) != 2 || page.Strokes[0].Tool != rm.ToolHighlighter2 ||
 		page.Strokes[0].Color != rm.ColorHighlighterGray || page.Strokes[1].Tool != rm.ToolMaskedEraser {
 		t.Fatalf("expected gray highlighter followed by masked eraser, got %+v", page.Strokes)
 	}
+
 	if ink, err := visibleInk(t.Context(), page.Strokes); err != nil || len(ink) != 0 {
 		t.Fatalf("highlighter and eraser yielded %+v, %v", ink, err)
 	}
@@ -68,14 +76,18 @@ func TestMaskedEraserFixture(t *testing.T) {
 	pen.Tool = rm.ToolBallpoint2
 	ink, err := visibleInk(t.Context(), []rm.Stroke{pen, page.Strokes[1]})
 	want := trajectory{X: []float64{-200, -40}, Y: []float64{200, 200}}
+
 	closeEnough := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 	if err != nil || len(ink) != 1 || !slices.EqualFunc(ink[0].X, want.X, closeEnough) || !slices.Equal(ink[0].Y, want.Y) {
 		t.Fatalf("got %+v, %v; want one trajectory %+v", ink, err, want)
 	}
 }
 
+// TestFullyErasedPageStaysLocal pins that a page whose only ink is erased yields an empty result
+// without any request being made.
 func TestFullyErasedPageStaysLocal(t *testing.T) {
 	p := rm.StrokePoint{X: 5, Y: 7, Width: 8}
+
 	result, err := Recognize(context.Background(), nil, "", []rm.Stroke{
 		{Tool: rm.ToolFineliner2, Points: []rm.StrokePoint{p}},
 		{Tool: rm.ToolMaskedEraser, Points: []rm.StrokePoint{p}},
@@ -85,6 +97,8 @@ func TestFullyErasedPageStaysLocal(t *testing.T) {
 	}
 }
 
+// TestEraserPreservesVisibleSamples pins that an eraser which misses or only touches a line leaves
+// every sample, repeated ones included, and one that crosses it splits the line.
 func TestEraserPreservesVisibleSamples(t *testing.T) {
 	line := rm.Stroke{Points: []rm.StrokePoint{{X: 0}, {X: 2}, {X: 2}, {X: 10}}}
 	for _, tc := range []struct {
@@ -98,6 +112,7 @@ func TestEraserPreservesVisibleSamples(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eraser := rm.Stroke{Tool: rm.ToolMaskedEraser, Points: []rm.StrokePoint{{X: 5, Y: tc.y, Width: 8}}}
+
 			got, err := visibleInk(t.Context(), []rm.Stroke{line, eraser})
 			if err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
@@ -106,8 +121,10 @@ func TestEraserPreservesVisibleSamples(t *testing.T) {
 	}
 }
 
+// BenchmarkCutManyMasks measures cut on one line against 256 small masks.
 func BenchmarkCutManyMasks(b *testing.B) {
 	line := []point{{0, 0}, {1024, 0}}
+
 	masks := make([]region, 256)
 	for i := range masks {
 		masks[i] = disk(point{float64(4*i + 2), 0}, 1)

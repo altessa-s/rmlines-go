@@ -10,9 +10,12 @@ import (
 	"testing"
 )
 
+// TestCAllocationFailure pins that an allocation no host can satisfy returns nil, and that
+// allocSlice reports ErrOutOfMemory for it.
 func TestCAllocationFailure(t *testing.T) {
 	var mem cMemory
 	defer mem.free()
+
 	if mem.alloc(1, 1) == nil {
 		t.Fatal("small allocation failed")
 	}
@@ -21,6 +24,7 @@ func TestCAllocationFailure(t *testing.T) {
 	if mem.alloc(math.MaxInt, 16) != nil {
 		t.Fatal("oversized allocation succeeded")
 	}
+
 	if buf, err := allocSlice[[16]byte](&mem, math.MaxInt); buf != nil || !errors.Is(err, ErrOutOfMemory) {
 		t.Fatalf("allocation returned %v, %v", buf, err)
 	}
