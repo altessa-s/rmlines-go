@@ -100,14 +100,18 @@ var (
 )
 
 // Error spells the status, then the version, the header bytes or the message
-// it carries.
+// it carries. A message equal to the status phrase is left out, and a nil
+// *Error reads "rmlines: <nil>".
 func (e *Error) Error() string {
 	if e == nil {
 		return "rmlines: <nil>"
 	}
+
 	var b strings.Builder
 	b.WriteString("rmlines: ")
-	b.WriteString(e.Status.String())
+	status := e.Status.String()
+	b.WriteString(status)
+
 	switch e.Status {
 	case StatusUnsupportedVersion:
 		b.WriteString(" (version ")
@@ -121,10 +125,13 @@ func (e *Error) Error() string {
 		}
 		return b.String()
 	}
-	if e.Message != "" {
+
+	// A message that only repeats the status phrase is not printed twice.
+	if e.Message != "" && e.Message != status {
 		b.WriteString(": ")
 		b.WriteString(e.Message)
 	}
+
 	return b.String()
 }
 

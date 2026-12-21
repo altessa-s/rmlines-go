@@ -55,15 +55,20 @@ func OpenSession(data []byte) (*Session, error) {
 
 // Close releases the session. Repeated calls are safe. After Close, history
 // navigation returns false and operations returning errors report ErrInvalidArgument.
-func (s *Session) Close() {
+// Releasing cannot fail, so the error is always nil; Close returns one so that a
+// Session is an [io.Closer].
+func (s *Session) Close() error {
 	if s == nil || s.state == nil {
-		return
+		return nil
 	}
+
 	st := s.state
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	C.rm_edit_close(st.ptr)
 	st.ptr = nil
+
+	return nil
 }
 
 // with runs fn on the C session while holding its lock. It returns ErrInvalidArgument when the

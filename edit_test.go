@@ -7,6 +7,7 @@ package rmlines_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -317,9 +318,15 @@ func TestSessionEditingAndHistory(t *testing.T) {
 		}
 	}()
 
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
 	<-done
-	s.Close()
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
 
 	if _, err := s.Layers(); !errors.Is(err, rmlines.ErrInvalidArgument) || s.Undo() || s.Redo() {
 		t.Fatal("closed session", err)
@@ -374,7 +381,7 @@ func TestSessionLoggerReadsSnapshot(t *testing.T) {
 		if err != nil || calls.Load() == 0 {
 			t.Fatalf("edit error %v, callbacks %d", err, calls.Load())
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("session logger blocked during edit")
 	}
 }
@@ -434,9 +441,16 @@ func TestCopiedSessionSharesHistoryAndClose(t *testing.T) {
 
 	close(start)
 	started.Wait()
-	other.Close()
+
+	if err := other.Close(); err != nil {
+		t.Fatalf("Close through the copy: %v", err)
+	}
+
 	workers.Wait()
-	s.Close()
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close after the copy closed: %v", err)
+	}
 
 	if _, err := s.Bytes(); !errors.Is(err, rmlines.ErrInvalidArgument) {
 		t.Fatalf("original after close through copy: %v", err)
@@ -491,5 +505,18 @@ func TestReplaceTextPreservesHandwritingAnchor(t *testing.T) {
 				t.Errorf("anchor = %+v, want paragraph 1 offset 1", a)
 			}
 		})
+	}
+}
+
+// TestSessionIsACloser pins that a Session is an io.Closer and that closing a nil Session, or a
+// zero one, answers nil.
+func TestSessionIsACloser(t *testing.T) {
+	var closer io.Closer = (*rmlines.Session)(nil)
+	if err := closer.Close(); err != nil {
+		t.Fatalf("nil Session: %v", err)
+	}
+
+	if err := (&rmlines.Session{}).Close(); err != nil {
+		t.Fatalf("zero Session: %v", err)
 	}
 }

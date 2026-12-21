@@ -302,6 +302,22 @@ func TestErrorIsMatchesByStatus(t *testing.T) {
 	}
 }
 
+// TestErrorTextNamesTheStatusOnce pins that a message equal to the status phrase is not printed
+// a second time, while a different message still follows the status.
+func TestErrorTextNamesTheStatusOnce(t *testing.T) {
+	status := rmlines.StatusUnverified.String()
+
+	repeated := &rmlines.Error{Status: rmlines.StatusUnverified, Message: status}
+	if got, want := repeated.Error(), "rmlines: "+status; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+
+	detailed := &rmlines.Error{Status: rmlines.StatusUnverified, Message: "stroke 1:2 moved"}
+	if got, want := detailed.Error(), "rmlines: "+status+": stroke 1:2 moved"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
 // TestStatusOutsideCIntRange pins that a status too wide for a C int is not mistaken for a real
 // status when it is named.
 func TestStatusOutsideCIntRange(t *testing.T) {
