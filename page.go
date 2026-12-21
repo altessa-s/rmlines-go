@@ -231,9 +231,9 @@ func bytesPointer(data []byte) *C.uint8_t {
 	return (*C.uint8_t)(unsafe.Pointer(&data[0]))
 }
 
-// errTooLarge answers a count or a length C states and a Go int cannot
-// hold. No Go value of that size can be allocated, so it is reported the way
-// a failed allocation is.
+// errTooLarge answers a count or a length C states and a Go int cannot hold.
+// No Go value of that size can be allocated, so it is reported the way a
+// failed allocation is.
 func errTooLarge(what string) error {
 	return &Error{Status: StatusOutOfMemory, Message: what + " too large for a Go int"}
 }
@@ -244,6 +244,7 @@ func goLength(n C.size_t, what string) (int, error) {
 	if uint64(n) > math.MaxInt {
 		return 0, errTooLarge(what)
 	}
+
 	return int(n), nil
 }
 
@@ -259,10 +260,12 @@ func (c *converter) length(n C.size_t, what string) int {
 	if c.err != nil {
 		return 0
 	}
+
 	v, err := goLength(n, what)
 	if err != nil {
 		c.err = err
 	}
+
 	return v
 }
 
