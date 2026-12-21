@@ -5,7 +5,8 @@
 
 # Re-vendor rmlines-lib into internal/clib: the library sources and headers,
 # its licence, and the tag they were taken at. The tests and tools of the C
-# library stay behind; this module tests through its own API.
+# library stay behind; this module tests through its own API. A source with
+# no clib_<name>.c wrapper in the package directory gets one written.
 #
 #   scripts/update-clib.sh ../rmlines-lib
 #
@@ -49,13 +50,14 @@ else
 fi
 
 sources=(rm_bytes rm_crdt rm_editor rm_layer_edit rm_log rm_model rm_node_edit rm_parser rm_scene
-    rm_scene_query rm_session rm_stroke_edit rm_text_edit rm_support rm_writer)
+    rm_scene_query rm_scene_split rm_session rm_stroke_edit rm_text_edit rm_support rm_writer)
 headers=(editor export log parser rmlines types writer)
 
 mkdir -p "$internal"
 staging=$(mktemp -d "$internal/.clib-staging.XXXXXX")
 retired="$internal/.clib-retired.$$"
 digest_tmp="$module_dir/.clib_digest.h.$$"
+wrappers_tmp=$(mktemp -d "$internal/.clib-wrappers.XXXXXX")
 finished=false
 
 cleanup() {
@@ -67,7 +69,7 @@ cleanup() {
         fi
         mv "$retired" "$clib"
     fi
-    rm -rf "$staging" "$digest_tmp"
+    rm -rf "$staging" "$digest_tmp" "$wrappers_tmp"
     exit "$status"
 }
 trap cleanup EXIT
@@ -102,10 +104,34 @@ for file in "${expected[@]}"; do
 done
 for file in "$source_dir"/src/*.c; do
     name=$(basename "$file" .c)
-    if [[ ! -f "$module_dir/clib_${name#rm_}.c" ]]; then
-        echo "$name.c has no wrapper; add clib_${name#rm_}.c and list it here" >&2
+    if [[ " ${sources[*]} " != *" $name "* ]]; then
+        echo "$name.c is not vendored; list it in sources" >&2
         exit 1
     fi
+done
+
+# Every vendored source needs a wrapper in the package directory; write the
+# missing ones beside the staged tree and move them in with it.
+new_wrappers=()
+for name in "${sources[@]}"; do
+    wrapper="clib_${name#rm_}.c"
+    if [[ -f "$module_dir/$wrapper" ]]; then
+        continue
+    fi
+
+    cat > "$wrappers_tmp/$wrapper" <<EOF
+// Copyright 2026 ALTESSA SOLUTIONS INC.
+// Use of this source code is governed by an MIT-style license that can be
+// found in the LICENSE file.
+
+// Compiles the vendored $name.c into this package: cgo builds only the C
+// files of the package directory itself. The digest ties the object to the
+// vendored tree; see clib_digest.h.
+
+#include "clib_digest.h"
+#include "internal/clib/src/$name.c"
+EOF
+    new_wrappers+=("$wrapper")
 done
 
 version=$(cat "$staging/VERSION")
@@ -139,7 +165,13 @@ if [[ -d "$clib" ]]; then
 fi
 mv "$staging" "$clib"
 mv "$digest_tmp" "$module_dir/clib_digest.h"
+for wrapper in ${new_wrappers[@]+"${new_wrappers[@]}"}; do
+    mv "$wrappers_tmp/$wrapper" "$module_dir/$wrapper"
+done
 finished=true
 rm -rf "$retired"
 
 echo "vendored rmlines-lib $version ($digest)"
+for wrapper in ${new_wrappers[@]+"${new_wrappers[@]}"}; do
+    echo "wrote $wrapper"
+done
