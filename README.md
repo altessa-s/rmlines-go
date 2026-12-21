@@ -263,6 +263,7 @@ metrics and templates belong to a renderer.
 | `log_bridge.c` | The C sink that hands diagnostic lines to Go |
 | `internal/clib/` | The vendored rmlines-lib: `src/`, `include/rmlines/`, its `LICENSE` and the tag it was taken at in `VERSION` |
 | `scripts/update-clib.sh` | Re-vendors rmlines-lib from a checkout, swapping the tree in whole and rewriting the digest: `scripts/update-clib.sh ../rmlines-lib` |
+| `.github/workflows/revendor.yml` | Runs daily: when rmlines-lib has a release tag newer than `VERSION`, vendors it, runs the tests and pushes the result to develop |
 | `testdata/` | Pages written on the tablet, and a third-party sample corpus under `v6-samples/` |
 
 ```sh
