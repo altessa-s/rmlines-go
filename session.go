@@ -22,6 +22,8 @@ import (
 // both. Its methods are safe for concurrent use. Copies share the same history
 // and lifetime. The zero value is closed.
 type Session struct{ state *sessionState }
+
+// sessionState holds the C session and the lock that guards it.
 type sessionState struct {
 	mu  sync.Mutex
 	ptr *C.rm_edit_session
@@ -36,6 +38,7 @@ type EditLayer struct {
 // Transform maps (x,y) to (A*x+C*y+TX, B*x+D*y+TY) in node coordinates.
 type Transform struct{ A, B, C, D, TX, TY float64 }
 
+// toC converts the transform to its C layout.
 func (m Transform) toC() C.rm_edit_transform {
 	return C.rm_edit_transform{a: C.double(m.A), b: C.double(m.B), c: C.double(m.C), d: C.double(m.D), tx: C.double(m.TX), ty: C.double(m.TY)}
 }
@@ -52,17 +55,24 @@ func OpenSession(data []byte) (*Session, error) {
 
 // Close releases the session. Repeated calls are safe. After Close, history
 // navigation returns false and operations returning errors report ErrInvalidArgument.
-func (s *Session) Close() {
+// Releasing cannot fail, so the error is always nil; Close returns one so that a
+// Session is an [io.Closer].
+func (s *Session) Close() error {
 	if s == nil || s.state == nil {
-		return
+		return nil
 	}
+
 	st := s.state
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	C.rm_edit_close(st.ptr)
 	st.ptr = nil
+
+	return nil
 }
 
+// with runs fn on the C session while holding its lock. It returns ErrInvalidArgument when the
+// session is nil or closed.
 func (s *Session) with(fn func(*C.rm_edit_session) error) error {
 	if s == nil || s.state == nil {
 		return ErrInvalidArgument

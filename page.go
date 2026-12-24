@@ -222,6 +222,8 @@ func Parse(data []byte) (*Page, error) {
 // a null pointer for a caller's mistake, and an empty page is not one.
 var emptyInput [1]byte
 
+// bytesPointer returns a pointer to the first byte of data, or to a placeholder byte when data is
+// empty.
 func bytesPointer(data []byte) *C.uint8_t {
 	if len(data) == 0 {
 		return (*C.uint8_t)(unsafe.Pointer(&emptyInput[0]))
@@ -229,9 +231,9 @@ func bytesPointer(data []byte) *C.uint8_t {
 	return (*C.uint8_t)(unsafe.Pointer(&data[0]))
 }
 
-// errTooLarge answers a count or a length C states and a Go int cannot
-// hold. No Go value of that size can be allocated, so it is reported the way
-// a failed allocation is.
+// errTooLarge answers a count or a length C states and a Go int cannot hold.
+// No Go value of that size can be allocated, so it is reported the way a
+// failed allocation is.
 func errTooLarge(what string) error {
 	return &Error{Status: StatusOutOfMemory, Message: what + " too large for a Go int"}
 }
@@ -242,6 +244,7 @@ func goLength(n C.size_t, what string) (int, error) {
 	if uint64(n) > math.MaxInt {
 		return 0, errTooLarge(what)
 	}
+
 	return int(n), nil
 }
 
@@ -251,14 +254,18 @@ type converter struct {
 	err error
 }
 
+// length converts a C count to an int. A count too large for an int is kept as the converter's
+// error and the result is 0.
 func (c *converter) length(n C.size_t, what string) int {
 	if c.err != nil {
 		return 0
 	}
+
 	v, err := goLength(n, what)
 	if err != nil {
 		c.err = err
 	}
+
 	return v
 }
 
@@ -272,10 +279,12 @@ func (c *converter) str(s C.rm_str) string {
 	return string(unsafe.Slice((*byte)(unsafe.Pointer(s.bytes)), n))
 }
 
+// itemIDFromC converts a C item identifier to an ItemID.
 func itemIDFromC(id C.rm_item_id) ItemID {
 	return ItemID{Author: uint8(id.author), Counter: uint64(id.counter)}
 }
 
+// anchorFromC converts a C text anchor to a TextAnchor.
 func anchorFromC(a *C.rm_text_anchor) *TextAnchor {
 	out := &TextAnchor{Paragraph: int32(a.paragraph), Offset: int32(a.offset)}
 	if a.has_origin_x {
@@ -285,6 +294,7 @@ func anchorFromC(a *C.rm_text_anchor) *TextAnchor {
 	return out
 }
 
+// optionalARGB returns a pointer to argb when has is set, and nil otherwise.
 func optionalARGB(has C.bool, argb C.uint32_t) *uint32 {
 	if !has {
 		return nil
@@ -293,6 +303,7 @@ func optionalARGB(has C.bool, argb C.uint32_t) *uint32 {
 	return &v
 }
 
+// page converts a C page to a Page.
 func (c *converter) page(p *C.rm_page) *Page {
 	out := &Page{
 		AnchoredStrokes:     c.length(p.anchored_strokes, "anchored stroke count"),
@@ -334,6 +345,7 @@ func (c *converter) page(p *C.rm_page) *Page {
 	return out
 }
 
+// stroke converts a C stroke to a Stroke.
 func (c *converter) stroke(s *C.rm_stroke) Stroke {
 	out := Stroke{
 		Tool:           PenTool(s.tool),
@@ -362,6 +374,7 @@ func (c *converter) stroke(s *C.rm_stroke) Stroke {
 	return out
 }
 
+// highlight converts a C highlight to a Highlight.
 func (c *converter) highlight(h *C.rm_highlight) Highlight {
 	out := Highlight{
 		Color: PenColor(h.color),
@@ -384,6 +397,7 @@ func (c *converter) highlight(h *C.rm_highlight) Highlight {
 	return out
 }
 
+// image converts a C page image to an Image.
 func (c *converter) image(m *C.rm_page_image) Image {
 	out := Image{File: c.str(m.file), StrokesBefore: c.length(m.strokes_before, "strokes before an image")}
 	for i, v := range m.vertices {
@@ -395,6 +409,7 @@ func (c *converter) image(m *C.rm_page_image) Image {
 	return out
 }
 
+// text converts a C text block to a TextBlock.
 func (c *converter) text(t *C.rm_text_block) *TextBlock {
 	out := &TextBlock{OriginX: float64(t.origin_x), OriginY: float64(t.origin_y)}
 	if t.has_column_width {

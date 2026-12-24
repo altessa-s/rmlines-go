@@ -50,6 +50,7 @@ const (
 	ToolShader            PenTool = 23
 )
 
+// penToolNames maps each PenTool to the name String reports for it.
 var penToolNames = map[PenTool]string{
 	ToolUnknown: "unknown", ToolPaintbrush1: "paintbrush-1", ToolPencil1: "pencil-1",
 	ToolBallpoint1: "ballpoint-1", ToolMarker1: "marker-1", ToolFineliner1: "fineliner-1",
@@ -103,6 +104,8 @@ const (
 	ColorCyan        PenColor = 11
 	ColorMagenta     PenColor = 12
 	ColorYellow2     PenColor = 13
+	// ColorHighlighterBlue is the highlighter's blue, under an index of its own. Some pages spell
+	// the same blue and orange as ColorHighlight plus an ARGB.
 	// The highlighter's blue and orange, under indexes of their own. Some
 	// pages spell the same two colours as ColorHighlight plus an ARGB.
 	ColorHighlighterBlue   PenColor = 14
@@ -110,6 +113,7 @@ const (
 	ColorHighlighterGray   PenColor = 16
 )
 
+// penColorNames holds the name String reports for each PenColor, by index.
 var penColorNames = [...]string{
 	"black", "gray", "white", "yellow", "green", "pink", "blue", "red", "gray-overlap",
 	"highlight", "green-2", "cyan", "magenta", "yellow-2", "highlighter-blue",
@@ -150,6 +154,7 @@ const (
 	StyleImageBlock ParagraphStyle = 12
 )
 
+// paragraphStyleNames holds the name String reports for each ParagraphStyle, by index.
 var paragraphStyleNames = [...]string{
 	"basic", "plain", "heading", "subheading", "bullet", "bullet-nested", "checkbox",
 	"checkbox-checked", "checkbox-nested", "checkbox-checked-nested", "numbered",
@@ -287,6 +292,7 @@ type ParagraphFormat struct {
 	Third *uint32
 }
 
+// toC converts the format to its C layout.
 func (f ParagraphFormat) toC() C.rm_paragraph_format {
 	out := C.rm_paragraph_format{raw: C.uint8_t(f.Raw)}
 	if f.Second != nil {
@@ -300,6 +306,7 @@ func (f ParagraphFormat) toC() C.rm_paragraph_format {
 	return out
 }
 
+// formatFromC converts a C paragraph format to a ParagraphFormat.
 func formatFromC(f *C.rm_paragraph_format) ParagraphFormat {
 	out := ParagraphFormat{Raw: uint8(f.raw)}
 	if f.has_second {

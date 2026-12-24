@@ -42,28 +42,36 @@ func TestCorpusParsesToWhatItHolds(t *testing.T) {
 			if len(page.Strokes) != want.strokes {
 				t.Errorf("strokes = %d, want %d", len(page.Strokes), want.strokes)
 			}
+
 			if len(page.Highlights) != want.highlights {
 				t.Errorf("highlights = %d, want %d", len(page.Highlights), want.highlights)
 			}
+
 			if len(page.Images) != 0 {
 				t.Errorf("images = %d, want 0", len(page.Images))
 			}
+
 			if page.SkippedBlocks != 0 {
 				t.Errorf("skipped blocks = %d, want 0", page.SkippedBlocks)
 			}
+
 			if want.lines == nil {
 				if page.Text != nil {
 					t.Errorf("carries typed text, want none")
 				}
+
 				return
 			}
+
 			if page.Text == nil {
 				t.Fatalf("carries no typed text")
 			}
+
 			var lines []string
 			for _, p := range page.Text.Paragraphs {
 				lines = append(lines, p.Text)
 			}
+
 			if !slices.Equal(lines, want.lines) {
 				t.Errorf("lines = %q, want %q", lines, want.lines)
 			}
@@ -71,12 +79,17 @@ func TestCorpusParsesToWhatItHolds(t *testing.T) {
 	}
 }
 
+// TestCorpusParagraphStylesMatchTheSampleName parses the Bold_Heading_Bullet_Normal sample and
+// pins that its four paragraphs carry the raw formats bold, heading, bullet and plain, in that
+// order.
 func TestCorpusParagraphStylesMatchTheSampleName(t *testing.T) {
 	page := mustParse(t, sampleBytes(t, "Bold_Heading_Bullet_Normal.rm"))
+
 	want := []uint8{3, 2, 4, 1} // bold, heading, bullet, plain
 	if page.Text == nil || len(page.Text.Paragraphs) != len(want) {
 		t.Fatalf("want %d paragraphs", len(want))
 	}
+
 	for i, p := range page.Text.Paragraphs {
 		if p.Format == nil || p.Format.Raw != want[i] {
 			t.Errorf("paragraph %d format = %+v, want raw %d", i, p.Format, want[i])
@@ -84,29 +97,38 @@ func TestCorpusParagraphStylesMatchTheSampleName(t *testing.T) {
 	}
 }
 
+// TestCorpusFaceRunsSurviveMovedText pins that exactly two lines of a sample with moved text keep
+// their face runs.
 func TestCorpusFaceRunsSurviveMovedText(t *testing.T) {
 	page := mustParse(t, sampleBytes(t, "Normal_A_stroke_2_layers_v3.3.2.rm"))
 	withFaces := 0
+
 	for _, p := range page.Text.Paragraphs {
 		if len(p.Faces) > 0 {
 			withFaces++
 		}
 	}
+
 	if withFaces != 2 {
 		t.Errorf("lines with faces = %d, want 2", withFaces)
 	}
 }
 
+// TestCorpusEveryMarkCarriesItsOwnIdentifier pins that on every corpus page each stroke and
+// highlight has a distinct item identifier.
 func TestCorpusEveryMarkCarriesItsOwnIdentifier(t *testing.T) {
 	for _, name := range samples {
 		page := mustParse(t, sampleBytes(t, name))
+
 		seen := map[rmlines.ItemID]bool{}
 		for _, s := range page.Strokes {
 			seen[s.ID] = true
 		}
+
 		for _, h := range page.Highlights {
 			seen[h.ID] = true
 		}
+
 		if total := len(page.Strokes) + len(page.Highlights); len(seen) != total {
 			t.Errorf("%s: %d distinct identifiers for %d marks", name, len(seen), total)
 		}

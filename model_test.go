@@ -11,18 +11,23 @@ import (
 	"github.com/altessa-s/rmlines-go"
 )
 
+// TestItemIDSpellsAsAuthorColonCounter pins the author:counter spelling of ItemID, its parse round
+// trip, the widest value and the forms ParseItemID accepts and refuses.
 func TestItemIDSpellsAsAuthorColonCounter(t *testing.T) {
 	id := rmlines.ItemID{Author: 2, Counter: 1234}
 	if got := id.String(); got != "2:1234" {
 		t.Errorf("spelling = %q, want 2:1234", got)
 	}
+
 	if back, err := rmlines.ParseItemID("2:1234"); err != nil || !back.Equal(id) {
 		t.Errorf("parse = %v, %v", back, err)
 	}
+
 	widest, err := rmlines.ParseItemID("255:18446744073709551615")
 	if err != nil || widest.Author != 255 || widest.Counter != ^uint64(0) {
 		t.Fatalf("widest = %v, %v", widest, err)
 	}
+
 	if s := widest.String(); s != "255:18446744073709551615" || len(s) != rmlines.MaxItemIDLength {
 		t.Errorf("widest spells %q (%d characters)", s, len(s))
 	}
@@ -36,6 +41,7 @@ func TestItemIDSpellsAsAuthorColonCounter(t *testing.T) {
 			t.Errorf("%q = %v, %v; want %v", text, got, err, want)
 		}
 	}
+
 	refused := []string{
 		"2:", ":1", "256:1", "2:1:3", "-1:2", " 2:1", "2:+", "2:+-1", "2:-1",
 		"2:18446744073709551616", "", "21", "2:1\x00",
@@ -47,6 +53,8 @@ func TestItemIDSpellsAsAuthorColonCounter(t *testing.T) {
 	}
 }
 
+// TestTheVersionIsReadOutOfTheHeader pins that the format version is taken from the file header
+// text.
 func TestTheVersionIsReadOutOfTheHeader(t *testing.T) {
 	cases := map[string]int{
 		"reMarkable .lines file, version=3          ": 3,
@@ -59,6 +67,7 @@ func TestTheVersionIsReadOutOfTheHeader(t *testing.T) {
 			t.Errorf("%q = %d, %v; want %d", header, got, ok, want)
 		}
 	}
+
 	for _, header := range []string{
 		"reMarkable lines with selections and layers", "reMarkable .lines file, version=           ", "%PDF-1.4", "",
 	} {
@@ -68,6 +77,8 @@ func TestTheVersionIsReadOutOfTheHeader(t *testing.T) {
 	}
 }
 
+// TestTheColumnLeavesAShareOfTheSheet pins which column WidestFittingColumn picks for a range of
+// sheet widths.
 func TestTheColumnLeavesAShareOfTheSheet(t *testing.T) {
 	cases := map[float64]rmlines.TextColumn{
 		954: rmlines.ColumnNarrow, 1404: rmlines.ColumnWide, 1620: rmlines.ColumnWide,
@@ -80,6 +91,8 @@ func TestTheColumnLeavesAShareOfTheSheet(t *testing.T) {
 	}
 }
 
+// TestWidthsAndSettingsAgree pins that each TextColumn reports the width and setting the tablet
+// uses, and that ColumnOf builds the matching Column.
 func TestWidthsAndSettingsAgree(t *testing.T) {
 	cases := []struct {
 		column  rmlines.TextColumn
@@ -92,23 +105,30 @@ func TestWidthsAndSettingsAgree(t *testing.T) {
 		if c.column.Width() != c.width || c.column.Setting() != c.setting {
 			t.Errorf("%v: %v/%v, want %v/%v", c.column, c.column.Width(), c.column.Setting(), c.width, c.setting)
 		}
+
 		if got := rmlines.ColumnOf(c.column); got != (rmlines.Column{Width: c.width, Setting: c.setting}) {
 			t.Errorf("ColumnOf(%v) = %+v", c.column, got)
 		}
 	}
 }
 
+// format builds a ParagraphFormat from a raw byte, with the second and third values left unset
+// when negative.
 func format(raw uint8, second, third int64) rmlines.ParagraphFormat {
 	f := rmlines.ParagraphFormat{Raw: raw}
 	if second >= 0 {
 		f.Second = ptr(uint8(second))
 	}
+
 	if third >= 0 {
 		f.Third = ptr(uint32(third))
 	}
+
 	return f
 }
 
+// TestHeadingLevelsComeFromTheWholeRecord pins that HeadingLevel reads the style together with the
+// extra fields of the record, and is 0 for other styles.
 func TestHeadingLevelsComeFromTheWholeRecord(t *testing.T) {
 	cases := []struct {
 		format rmlines.ParagraphFormat
@@ -123,6 +143,8 @@ func TestHeadingLevelsComeFromTheWholeRecord(t *testing.T) {
 	}
 }
 
+// TestListLevelsComeFromTheLowNibble pins that Level takes the nesting depth from the low nibble
+// of the third field, and 1 when it is absent.
 func TestListLevelsComeFromTheLowNibble(t *testing.T) {
 	cases := []struct {
 		format rmlines.ParagraphFormat
@@ -141,6 +163,8 @@ func TestListLevelsComeFromTheLowNibble(t *testing.T) {
 	}
 }
 
+// TestAnUnknownStyleSurvivesAsItsRawValue pins that an unrecognised style number reads as
+// StyleUnknown, with its further fields kept and level 1.
 func TestAnUnknownStyleSurvivesAsItsRawValue(t *testing.T) {
 	unseen := format(99, 7, 7)
 	if unseen.Style() != rmlines.StyleUnknown || !unseen.HasFurtherFields() || unseen.HeadingLevel() != 0 ||
@@ -149,6 +173,8 @@ func TestAnUnknownStyleSurvivesAsItsRawValue(t *testing.T) {
 	}
 }
 
+// TestListFamiliesGroupTheStyles pins which list family each paragraph style belongs to and that
+// IsListItem is true exactly for the list styles.
 func TestListFamiliesGroupTheStyles(t *testing.T) {
 	families := map[rmlines.ParagraphStyle]rmlines.ListFamily{
 		rmlines.StyleBullet: rmlines.ListBullet, rmlines.StyleBulletNested: rmlines.ListBullet,
@@ -162,12 +188,15 @@ func TestListFamiliesGroupTheStyles(t *testing.T) {
 		if got := style.ListFamily(); got != want {
 			t.Errorf("%v: family %v, want %v", style, got, want)
 		}
+
 		if style.IsListItem() != (want != rmlines.ListNone) {
 			t.Errorf("%v: IsListItem = %v", style, style.IsListItem())
 		}
 	}
 }
 
+// TestTheToolsAnswerTheTwoQuestionsAboutThem pins IsEraser and IsHighlighter for each kind of pen
+// tool.
 func TestTheToolsAnswerTheTwoQuestionsAboutThem(t *testing.T) {
 	for tool, want := range map[rmlines.PenTool][2]bool{
 		rmlines.ToolEraser: {true, false}, rmlines.ToolEraserArea: {true, false},
@@ -181,12 +210,15 @@ func TestTheToolsAnswerTheTwoQuestionsAboutThem(t *testing.T) {
 	}
 }
 
+// TestCheckboxStatesWithoutStateBitsReadTheNestedItems pins that a checkbox with no state bits
+// takes its state from the items nested under it, and that an out-of-range line has none.
 func TestCheckboxStatesWithoutStateBitsReadTheNestedItems(t *testing.T) {
 	text := &rmlines.TextBlock{Paragraphs: []rmlines.Paragraph{
 		{Text: "parent", Format: ptr(format(6, -1, -1))},
 		{Text: "child", Format: ptr(format(9, 3, 0x011))},
 		{Text: "old-style ticked", Format: ptr(format(7, -1, -1))},
 	}}
+
 	want := []rmlines.CheckboxState{rmlines.CheckboxPartial, rmlines.CheckboxTicked, rmlines.CheckboxTicked,
 		rmlines.CheckboxNone}
 	for line, state := range want {
@@ -194,9 +226,11 @@ func TestCheckboxStatesWithoutStateBitsReadTheNestedItems(t *testing.T) {
 			t.Errorf("line %d: %v, want %v", line, got, state)
 		}
 	}
+
 	if got := text.CheckboxState(-1); got != rmlines.CheckboxNone {
 		t.Errorf("line -1: %v", got)
 	}
+
 	nested := format(9, 3, 0x12)
 	if nested.Style() != rmlines.StyleCheckboxCheckedNested || nested.Level() != 3 || !nested.IsTicked() {
 		t.Errorf("a nested ticked checkbox reads as %v at level %d", nested.Style(), nested.Level())
@@ -209,6 +243,7 @@ func TestConstantsAreTheLibrarys(t *testing.T) {
 	if version != rmlines.Version || header != rmlines.Header || supported != rmlines.SupportedVersion {
 		t.Errorf("C says %q %q %d", version, header, supported)
 	}
+
 	want := [4]float64{rmlines.InkUnitsPerRawWidth, rmlines.InkMinimumStrokeWidth, rmlines.InkMaximumStrokeWidth,
 		rmlines.InkFaintAlpha}
 	if ink != want {
@@ -216,10 +251,13 @@ func TestConstantsAreTheLibrarys(t *testing.T) {
 	}
 }
 
+// TestStatusesAndEnumsHaveNames pins one status text and that sample values of each enum have a
+// non-empty name.
 func TestStatusesAndEnumsHaveNames(t *testing.T) {
 	if rmlines.StatusItemsNotFound.String() != "items the page does not hold as living ones" {
 		t.Errorf("status = %q", rmlines.StatusItemsNotFound.String())
 	}
+
 	for _, s := range []interface{ String() string }{
 		rmlines.ToolShader, rmlines.ColorHighlighterOrange, rmlines.StyleImageBlock, rmlines.ListNumbered,
 		rmlines.CheckboxPartial, rmlines.ColumnWide, rmlines.LogError,
@@ -230,32 +268,58 @@ func TestStatusesAndEnumsHaveNames(t *testing.T) {
 	}
 }
 
+// TestErrorIsMatchesByStatus pins that errors.Is matches an Error to the sentinel of its status
+// only, and that typed nil values match nothing.
 func TestErrorIsMatchesByStatus(t *testing.T) {
 	err := error(&rmlines.Error{Status: rmlines.StatusItemsNotFound, Value: 2, Message: "not on the page: 1:2"})
 	if !errors.Is(err, rmlines.ErrItemsNotFound) {
 		t.Errorf("an error does not match the sentinel of its status")
 	}
+
 	if errors.Is(err, rmlines.ErrUnverified) {
 		t.Errorf("an error matches the sentinel of another status")
 	}
+
 	if !errors.Is(rmlines.ErrUnverified, rmlines.ErrUnverified) {
 		t.Errorf("a sentinel does not match itself")
 	}
+
 	var typedNil *rmlines.Error
 	if errors.Is(err, typedNil) {
 		t.Errorf("an error matches a typed nil")
 	}
+
 	if errors.Is(typedNil, rmlines.ErrItemsNotFound) {
 		t.Errorf("a typed nil matches a sentinel")
 	}
+
 	if typedNil.Error() == "" {
 		t.Errorf("a typed nil spells nothing")
 	}
+
 	if errors.Is(err, errors.New("rmlines: items the page does not hold as living ones")) {
 		t.Errorf("an error matches a plain error by its text")
 	}
 }
 
+// TestErrorTextNamesTheStatusOnce pins that a message equal to the status phrase is not printed
+// a second time, while a different message still follows the status.
+func TestErrorTextNamesTheStatusOnce(t *testing.T) {
+	status := rmlines.StatusUnverified.String()
+
+	repeated := &rmlines.Error{Status: rmlines.StatusUnverified, Message: status}
+	if got, want := repeated.Error(), "rmlines: "+status; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+
+	detailed := &rmlines.Error{Status: rmlines.StatusUnverified, Message: "stroke 1:2 moved"}
+	if got, want := detailed.Error(), "rmlines: "+status+": stroke 1:2 moved"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+// TestStatusOutsideCIntRange pins that a status too wide for a C int is not mistaken for a real
+// status when it is named.
 func TestStatusOutsideCIntRange(t *testing.T) {
 	for _, value := range []int64{1 << 32, -1 << 32} {
 		s := rmlines.Status(value)
@@ -265,8 +329,11 @@ func TestStatusOutsideCIntRange(t *testing.T) {
 	}
 }
 
+// BenchmarkCheckboxStatePage measures CheckboxState over every line of a 512-line page of
+// checkboxes.
 func BenchmarkCheckboxStatePage(b *testing.B) {
 	f := format(6, -1, -1)
+
 	page := rmlines.TextBlock{Paragraphs: make([]rmlines.Paragraph, 512)}
 	for i := range page.Paragraphs {
 		page.Paragraphs[i].Format = &f

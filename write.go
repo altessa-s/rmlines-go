@@ -76,6 +76,7 @@ func DefaultPoint(x, y float32) DraftPoint {
 	return pointFromDraft(C.rm_draft_point_make(C.float(x), C.float(y)))
 }
 
+// pointFromDraft converts a C draft point to a DraftPoint.
 func pointFromDraft(p C.rm_draft_point) DraftPoint {
 	return DraftPoint{
 		X: float32(p.x), Y: float32(p.y), Speed: uint16(p.speed), Width: uint16(p.width),
@@ -202,6 +203,7 @@ func Write(d *Draft) ([]byte, error) {
 	if d == nil {
 		return nil, &Error{Status: StatusInvalidArgument, Message: "draft"}
 	}
+
 	var mem cMemory
 	defer mem.free()
 
@@ -213,12 +215,14 @@ func Write(d *Draft) ([]byte, error) {
 	for i, b := range d.Author {
 		draft.author[i] = C.uint8_t(b)
 	}
+
 	if d.MarksAuthor != nil {
 		draft.has_marks_author = true
 		for i, b := range d.MarksAuthor {
 			draft.marks_author[i] = C.uint8_t(b)
 		}
 	}
+
 	draft.sheet = C.rm_draft_sheet{
 		screen_width:  C.uint32_t(d.Sheet.ScreenWidth),
 		screen_height: C.uint32_t(d.Sheet.ScreenHeight),
@@ -227,116 +231,183 @@ func Write(d *Draft) ([]byte, error) {
 	}
 	draft.column = C.rm_draft_column{width: C.float(d.Column.Width), setting: C.uint8_t(d.Column.Setting)}
 
-	if n := len(d.Paragraphs); n > 0 {
-		paragraphs, err := allocSlice[C.rm_draft_paragraph](&mem, n)
-		if err != nil {
+	for _, fill := range []func(*cMemory, *C.rm_page_draft, *Draft) error{fillParagraphs, fillStrokes, fillMarks, fillImages} {
+		if err := fill(&mem, draft, d); err != nil {
 			return nil, err
 		}
-		for i, p := range d.Paragraphs {
-			if strings.ContainsAny(p.Text, "\x00\n") {
-				return nil, &Error{Status: StatusInvalidArgument, Message: "paragraphs.text"}
-			}
-			paragraphs[i].text, err = mem.cString(p.Text)
-			if err != nil {
-				return nil, err
-			}
-			if p.Style != nil {
-				paragraphs[i].has_style = true
-				paragraphs[i].style = C.uint8_t(*p.Style)
-			}
-			if p.Second != nil {
-				paragraphs[i].has_second = true
-				paragraphs[i].second = C.uint8_t(*p.Second)
-			}
-			if p.Third != nil {
-				paragraphs[i].has_third = true
-				paragraphs[i].third = C.uint32_t(*p.Third)
-			}
-			paragraphs[i].bold = C.bool(p.Bold)
-			paragraphs[i].italic = C.bool(p.Italic)
-		}
-		draft.paragraphs = &paragraphs[0]
-		draft.paragraph_count = C.size_t(n)
-	}
-
-	if n := len(d.Strokes); n > 0 {
-		strokes, err := allocSlice[C.rm_draft_stroke](&mem, n)
-		if err != nil {
-			return nil, err
-		}
-		for i := range d.Strokes {
-			strokes[i], err = mem.stroke(&d.Strokes[i])
-			if err != nil {
-				return nil, err
-			}
-		}
-		draft.strokes = &strokes[0]
-		draft.stroke_count = C.size_t(n)
-	}
-
-	if n := len(d.Marks); n > 0 {
-		marks, err := allocSlice[C.rm_draft_mark](&mem, n)
-		if err != nil {
-			return nil, err
-		}
-		for i := range d.Marks {
-			m := &d.Marks[i]
-			marks[i].anchor = draftAnchorToC(m.Anchor)
-			marks[i].pen_origin = C.float(m.PenOrigin)
-			marks[i].stroke, err = mem.stroke(&m.Stroke)
-			if err != nil {
-				return nil, err
-			}
-		}
-		draft.marks = &marks[0]
-		draft.mark_count = C.size_t(n)
-	}
-
-	if n := len(d.Images); n > 0 {
-		images, err := allocSlice[C.rm_draft_image](&mem, n)
-		if err != nil {
-			return nil, err
-		}
-		for i := range d.Images {
-			m := &d.Images[i]
-			if strings.IndexByte(m.File, 0) >= 0 {
-				return nil, &Error{Status: StatusInvalidArgument, Message: "images.file"}
-			}
-			// The file stores the opposite corner as a float32 sum.
-			if !finite(m.X+m.Width) || !finite(m.Y+m.Height) {
-				return nil, &Error{Status: StatusInvalidArgument, Message: "images.vertices"}
-			}
-			images[i].file, err = mem.cString(m.File)
-			if err != nil {
-				return nil, err
-			}
-			for k, b := range m.Key {
-				images[i].key[k] = C.uint8_t(b)
-			}
-			images[i].x = C.float(m.X)
-			images[i].y = C.float(m.Y)
-			images[i].width = C.float(m.Width)
-			images[i].height = C.float(m.Height)
-			if m.Anchor != nil {
-				images[i].has_anchor = true
-				images[i].anchor = draftAnchorToC(*m.Anchor)
-				images[i].pen_origin = C.float(m.PenOrigin)
-			}
-		}
-		draft.images = &images[0]
-		draft.image_count = C.size_t(n)
 	}
 
 	var out *C.uint8_t
+
 	var size C.size_t
+
 	var cerr C.rm_error
+
 	status := C.rm_write_page(draft, &out, &size, &cerr)
 	if err := errorOf(status, &cerr); err != nil {
 		return nil, err
 	}
+
 	return takeBytes(out, size)
 }
 
+// fillParagraphs copies the draft's paragraphs into C memory from mem and
+// points draft at them. A text holding a NUL or a line break is refused.
+func fillParagraphs(mem *cMemory, draft *C.rm_page_draft, d *Draft) error {
+	n := len(d.Paragraphs)
+	if n == 0 {
+		return nil
+	}
+
+	paragraphs, err := allocSlice[C.rm_draft_paragraph](mem, n)
+	if err != nil {
+		return err
+	}
+
+	for i, p := range d.Paragraphs {
+		if strings.ContainsAny(p.Text, "\x00\n") {
+			return &Error{Status: StatusInvalidArgument, Message: "paragraphs.text"}
+		}
+
+		paragraphs[i].text, err = mem.cString(p.Text)
+		if err != nil {
+			return err
+		}
+
+		if p.Style != nil {
+			paragraphs[i].has_style = true
+			paragraphs[i].style = C.uint8_t(*p.Style)
+		}
+
+		if p.Second != nil {
+			paragraphs[i].has_second = true
+			paragraphs[i].second = C.uint8_t(*p.Second)
+		}
+
+		if p.Third != nil {
+			paragraphs[i].has_third = true
+			paragraphs[i].third = C.uint32_t(*p.Third)
+		}
+
+		paragraphs[i].bold = C.bool(p.Bold)
+		paragraphs[i].italic = C.bool(p.Italic)
+	}
+
+	draft.paragraphs = &paragraphs[0]
+	draft.paragraph_count = C.size_t(n)
+
+	return nil
+}
+
+// fillStrokes copies the draft's strokes into C memory from mem and points
+// draft at them.
+func fillStrokes(mem *cMemory, draft *C.rm_page_draft, d *Draft) error {
+	n := len(d.Strokes)
+	if n == 0 {
+		return nil
+	}
+
+	strokes, err := allocSlice[C.rm_draft_stroke](mem, n)
+	if err != nil {
+		return err
+	}
+
+	for i := range d.Strokes {
+		strokes[i], err = mem.stroke(&d.Strokes[i])
+		if err != nil {
+			return err
+		}
+	}
+
+	draft.strokes = &strokes[0]
+	draft.stroke_count = C.size_t(n)
+
+	return nil
+}
+
+// fillMarks copies the draft's highlighter marks, each with its anchor and
+// stroke, into C memory from mem and points draft at them.
+func fillMarks(mem *cMemory, draft *C.rm_page_draft, d *Draft) error {
+	n := len(d.Marks)
+	if n == 0 {
+		return nil
+	}
+
+	marks, err := allocSlice[C.rm_draft_mark](mem, n)
+	if err != nil {
+		return err
+	}
+
+	for i := range d.Marks {
+		m := &d.Marks[i]
+		marks[i].anchor = draftAnchorToC(m.Anchor)
+		marks[i].pen_origin = C.float(m.PenOrigin)
+
+		marks[i].stroke, err = mem.stroke(&m.Stroke)
+		if err != nil {
+			return err
+		}
+	}
+
+	draft.marks = &marks[0]
+	draft.mark_count = C.size_t(n)
+
+	return nil
+}
+
+// fillImages copies the draft's images into C memory from mem and points
+// draft at them. A file name holding a NUL, or a corner that does not sum to
+// a finite float32, is refused.
+func fillImages(mem *cMemory, draft *C.rm_page_draft, d *Draft) error {
+	n := len(d.Images)
+	if n == 0 {
+		return nil
+	}
+
+	images, err := allocSlice[C.rm_draft_image](mem, n)
+	if err != nil {
+		return err
+	}
+
+	for i := range d.Images {
+		m := &d.Images[i]
+		if strings.IndexByte(m.File, 0) >= 0 {
+			return &Error{Status: StatusInvalidArgument, Message: "images.file"}
+		}
+
+		// The file stores the opposite corner as a float32 sum.
+		if !finite(m.X+m.Width) || !finite(m.Y+m.Height) {
+			return &Error{Status: StatusInvalidArgument, Message: "images.vertices"}
+		}
+
+		images[i].file, err = mem.cString(m.File)
+		if err != nil {
+			return err
+		}
+
+		for k, b := range m.Key {
+			images[i].key[k] = C.uint8_t(b)
+		}
+
+		images[i].x = C.float(m.X)
+		images[i].y = C.float(m.Y)
+		images[i].width = C.float(m.Width)
+		images[i].height = C.float(m.Height)
+
+		if m.Anchor != nil {
+			images[i].has_anchor = true
+			images[i].anchor = draftAnchorToC(*m.Anchor)
+			images[i].pen_origin = C.float(m.PenOrigin)
+		}
+	}
+
+	draft.images = &images[0]
+	draft.image_count = C.size_t(n)
+
+	return nil
+}
+
+// draftAnchorToC converts a DraftAnchor to its C layout.
 func draftAnchorToC(a DraftAnchor) C.rm_draft_anchor {
 	return C.rm_draft_anchor{kind: C.rm_anchor_kind(a.Kind), paragraph: C.int32_t(a.Paragraph)}
 }
@@ -361,6 +432,7 @@ func (m *cMemory) alloc(n int, size uintptr) unsafe.Pointer {
 	return p
 }
 
+// allocSlice allocates a zeroed slice of n elements in m's C memory.
 func allocSlice[T any](m *cMemory, n int) ([]T, error) {
 	var elem T
 	p := m.alloc(n, unsafe.Sizeof(elem))
@@ -370,6 +442,7 @@ func allocSlice[T any](m *cMemory, n int) ([]T, error) {
 	return unsafe.Slice((*T)(p), n), nil
 }
 
+// cString copies s into m's C memory as a NUL-terminated string.
 func (m *cMemory) cString(s string) (*C.char, error) {
 	if len(s) == math.MaxInt {
 		return nil, ErrOutOfMemory
@@ -382,10 +455,12 @@ func (m *cMemory) cString(s string) (*C.char, error) {
 	return (*C.char)(unsafe.Pointer(&buf[0])), nil
 }
 
+// finite reports whether value is neither NaN nor infinite.
 func finite[T float32 | float64](value T) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
+// stroke builds the C form of a draft stroke in m's C memory.
 func (m *cMemory) stroke(s *DraftStroke) (C.rm_draft_stroke, error) {
 	if !finite(s.Thickness) {
 		return C.rm_draft_stroke{}, &Error{Status: StatusInvalidArgument, Message: "stroke.thickness"}
@@ -419,6 +494,7 @@ func (m *cMemory) stroke(s *DraftStroke) (C.rm_draft_stroke, error) {
 	return out, nil
 }
 
+// free releases every block m allocated.
 func (m *cMemory) free() {
 	for _, p := range m.blocks {
 		C.free(p)

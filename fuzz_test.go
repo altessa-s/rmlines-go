@@ -29,14 +29,17 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
+
 		for _, path := range matches {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				f.Fatal(err)
 			}
+
 			f.Add(data)
 		}
 	}
+
 	f.Add([]byte(rmlines.Header))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		page, err := rmlines.Parse(data)
@@ -44,9 +47,12 @@ func FuzzParse(f *testing.F) {
 			if page != nil {
 				t.Fatalf("a page and an error together")
 			}
+
 			return
 		}
+
 		_, _ = rmlines.HighlighterItems(data)
+
 		if page.Text != nil {
 			for line := range page.Text.Paragraphs {
 				page.Text.CheckboxState(line)
@@ -57,7 +63,9 @@ func FuzzParse(f *testing.F) {
 		if len(before) == 0 {
 			return
 		}
+
 		target := before[0]
+
 		edited, err := rmlines.EraseItems(data, []rmlines.ItemID{target})
 		switch {
 		case errors.Is(err, rmlines.ErrUnverified), errors.Is(err, rmlines.ErrOutOfMemory):
@@ -65,16 +73,20 @@ func FuzzParse(f *testing.F) {
 		case err != nil:
 			t.Fatalf("erasing %v, which the page named: %v", target, err)
 		}
+
 		after, err := rmlines.Parse(edited)
 		if err != nil {
 			t.Fatalf("the edited page does not parse: %v", err)
 		}
+
 		var want []rmlines.ItemID
+
 		for _, id := range before {
 			if id != target {
 				want = append(want, id)
 			}
 		}
+
 		if got := livingIDs(after); !slices.Equal(got, want) {
 			t.Fatalf("after erasing %v: %v, want %v", target, got, want)
 		}
@@ -88,8 +100,10 @@ func livingIDs(page *rmlines.Page) []rmlines.ItemID {
 	for _, s := range page.Strokes {
 		ids = append(ids, s.ID)
 	}
+
 	for _, h := range page.Highlights {
 		ids = append(ids, h.ID)
 	}
+
 	return ids
 }
